@@ -7,86 +7,108 @@ from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 
 
-class AdminChannelModal(discord.ui.Modal, title="Configure Channels"):
-    events_channel = discord.ui.TextInput(
-        label="Events Announcements Channel ID",
-        placeholder="Where new event announcements are posted",
-        required=False,
+# ── Channel configuration ─────────────────────────────────────────────────────
+
+class AdminChannelView(discord.ui.View):
+    """Three channel selects — each saves immediately when picked."""
+
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📢 Events announcements channel",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=0,
     )
-    board_channel = discord.ui.TextInput(
-        label="Events Board Channel ID",
-        placeholder="Where the 30-day pinned events board lives",
-        required=False,
+    async def events_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"events_channel_id": channel.id})
+        await interaction.response.send_message(
+            embed=success(f"Events announcements → {channel.mention}"), ephemeral=True
+        )
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📅 Events board channel (30-day schedule)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=1,
     )
-    reminders_channel = discord.ui.TextInput(
-        label="Reminders Channel ID",
-        placeholder="Where 24h/1h/10m reminders are posted",
-        required=False,
+    async def board_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {
+            "events_board_channel_id": channel.id,
+            "events_board_message_id": None,
+        })
+        await interaction.response.send_message(
+            embed=success(f"Events board → {channel.mention}"), ephemeral=True
+        )
+        await interaction.client.get_cog("Events").refresh_board(interaction.guild)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="⏰ Reminders channel (24h / 1h / 10min pings)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=2,
     )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        updates = {}
-        if self.events_channel.value.strip():
-            updates["events_channel_id"] = int(self.events_channel.value.strip())
-        if self.board_channel.value.strip():
-            updates["events_board_channel_id"] = int(self.board_channel.value.strip())
-            updates["events_board_message_id"]  = None
-        if self.reminders_channel.value.strip():
-            updates["reminders_channel_id"] = int(self.reminders_channel.value.strip())
-
-        if not updates:
-            await interaction.response.send_message(embed=error("No values provided."), ephemeral=True)
-            return
-
-        await _upsert_config(interaction, updates)
-
-        if "events_board_channel_id" in updates:
-            await interaction.response.send_message(
-                embed=success("Channels updated. The events board will post shortly."), ephemeral=True
-            )
-            guild = interaction.guild
-            await interaction.client.get_cog("Events").refresh_board(guild)
-        else:
-            await interaction.response.send_message(embed=success("Channels updated."), ephemeral=True)
+    async def reminders_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"reminders_channel_id": channel.id})
+        await interaction.response.send_message(
+            embed=success(f"Reminders → {channel.mention}"), ephemeral=True
+        )
 
 
-class AdminRoleModal(discord.ui.Modal, title="Configure Mod Roles"):
-    mod_role = discord.ui.TextInput(
-        label="Mod Role ID",
-        placeholder="Right-click role → Copy ID",
-        required=False,
+# ── Role configuration ────────────────────────────────────────────────────────
+
+class AdminRoleView(discord.ui.View):
+    """Two role selects — each saves immediately when picked."""
+
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect,
+        placeholder="🛡️ Mod role (can use all clan bot commands)",
+        min_values=1, max_values=1,
+        row=0,
     )
-    admin_role = discord.ui.TextInput(
-        label="Admin Role ID",
-        placeholder="Right-click role → Copy ID",
-        required=False,
+    async def mod_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        role = select.values[0]
+        await _upsert_config(interaction, {"mod_role_id": role.id})
+        await interaction.response.send_message(
+            embed=success(f"Mod role → {role.mention}"), ephemeral=True
+        )
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect,
+        placeholder="👑 Admin role (optional, also grants mod access)",
+        min_values=1, max_values=1,
+        row=1,
     )
+    async def admin_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        role = select.values[0]
+        await _upsert_config(interaction, {"admin_role_id": role.id})
+        await interaction.response.send_message(
+            embed=success(f"Admin role → {role.mention}"), ephemeral=True
+        )
 
-    async def on_submit(self, interaction: discord.Interaction):
-        updates = {}
-        if self.mod_role.value.strip():
-            updates["mod_role_id"] = int(self.mod_role.value.strip())
-        if self.admin_role.value.strip():
-            updates["admin_role_id"] = int(self.admin_role.value.strip())
 
-        if not updates:
-            await interaction.response.send_message(embed=error("No values provided."), ephemeral=True)
-            return
-
-        await _upsert_config(interaction, updates)
-        await interaction.response.send_message(embed=success("Roles updated."), ephemeral=True)
-
+# ── Integrations configuration ────────────────────────────────────────────────
 
 class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
-    wom_group_id  = discord.ui.TextInput(label="WOM Group ID",          required=False)
-    temple_id     = discord.ui.TextInput(label="TempleOSRS Group ID",   required=False)
+    wom_group_id = discord.ui.TextInput(label="WOM Group ID",        required=False)
+    temple_id    = discord.ui.TextInput(label="TempleOSRS Group ID", required=False)
 
     async def on_submit(self, interaction: discord.Interaction):
         updates = {}
         if self.wom_group_id.value.strip():
-            updates["wom_group_id"]     = int(self.wom_group_id.value.strip())
+            updates["wom_group_id"]    = int(self.wom_group_id.value.strip())
         if self.temple_id.value.strip():
-            updates["temple_group_id"]  = int(self.temple_id.value.strip())
+            updates["temple_group_id"] = int(self.temple_id.value.strip())
 
         if not updates:
             await interaction.response.send_message(embed=error("No values provided."), ephemeral=True)
@@ -96,25 +118,25 @@ class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
         await interaction.response.send_message(embed=success("Integrations updated."), ephemeral=True)
 
 
-class PostPanelModal(discord.ui.Modal, title="Post Control Panel"):
-    channel_id = discord.ui.TextInput(
-        label="Channel ID",
-        placeholder="Right-click the channel → Copy ID",
+# ── Post control panel ────────────────────────────────────────────────────────
+
+class PostPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="Select channel to post the control panel in",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
     )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        try:
-            channel = interaction.guild.get_channel(int(self.channel_id.value.strip()))
-        except ValueError:
-            channel = None
-
-        if not channel or not isinstance(channel, discord.TextChannel):
+    async def channel_select(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = interaction.guild.get_channel(select.values[0].id)
+        if not channel:
             await interaction.response.send_message(
-                embed=error("Channel not found. Make sure you copied the Channel ID (not the name)."),
-                ephemeral=True,
+                embed=error("Channel not found."), ephemeral=True
             )
             return
-
         await interaction.response.defer(ephemeral=True)
         await interaction.client.get_cog("Panel").post_panels(channel)
         await interaction.followup.send(
@@ -122,17 +144,29 @@ class PostPanelModal(discord.ui.Modal, title="Post Control Panel"):
         )
 
 
+# ── Admin panel ───────────────────────────────────────────────────────────────
+
 class AdminPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
 
     @discord.ui.button(label="Channels", style=discord.ButtonStyle.primary, emoji="📢")
     async def channels(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(AdminChannelModal())
+        embed = discord.Embed(
+            title="📢 Configure Channels",
+            description="Pick a channel from each dropdown. Selections save immediately.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminChannelView(), ephemeral=True)
 
     @discord.ui.button(label="Roles", style=discord.ButtonStyle.primary, emoji="🛡️")
     async def roles(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(AdminRoleModal())
+        embed = discord.Embed(
+            title="🛡️ Configure Roles",
+            description="Pick roles from the dropdowns. Selections save immediately.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminRoleView(), ephemeral=True)
 
     @discord.ui.button(label="Integrations", style=discord.ButtonStyle.primary, emoji="🔗")
     async def integrations(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -140,7 +174,12 @@ class AdminPanel(discord.ui.View):
 
     @discord.ui.button(label="Post Control Panel", style=discord.ButtonStyle.success, emoji="📌")
     async def post_panel(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(PostPanelModal())
+        embed = discord.Embed(
+            title="📌 Post Control Panel",
+            description="Select the channel to post the control panel in.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=PostPanelView(), ephemeral=True)
 
     @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋", row=1)
     async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -152,15 +191,21 @@ class AdminPanel(discord.ui.View):
 
         embed = discord.Embed(title="⚙️ Current Config", colour=GOLD)
         if row:
-            skip = {"guild_id", "events_board_message_id"}
+            skip = {"guild_id", "events_board_message_id", "panel_events_message_id",
+                    "panel_comp_message_id", "panel_polls_message_id"}
             for k, v in zip(cols, row):
                 if k in skip:
                     continue
-                embed.add_field(
-                    name=k.replace("_", " ").title(),
-                    value=str(v) if v is not None else "—",
-                    inline=True,
-                )
+                # Resolve channel/role IDs to mentions where possible
+                if v and k.endswith("_channel_id"):
+                    ch = interaction.guild.get_channel(int(v))
+                    display = ch.mention if ch else str(v)
+                elif v and k.endswith("_role_id"):
+                    ro = interaction.guild.get_role(int(v))
+                    display = ro.mention if ro else str(v)
+                else:
+                    display = str(v) if v is not None else "—"
+                embed.add_field(name=k.replace("_", " ").title(), value=display, inline=True)
         else:
             embed.description = "No config set yet. Use the buttons above to configure."
         await interaction.response.send_message(embed=embed, ephemeral=True)
