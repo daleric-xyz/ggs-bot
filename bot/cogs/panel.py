@@ -49,9 +49,9 @@ class StaticEventsPanel(discord.ui.View):
     @discord.ui.button(label="Upcoming Events", style=discord.ButtonStyle.secondary, emoji="📋",
                        custom_id="static:events:upcoming")
     async def upcoming(self, interaction: discord.Interaction, _: discord.ui.Button):
-        from bot.cogs.events import _build_board_embed
+        from bot.utils.containers import events_board_container
         events = list(await interaction.guild.fetch_scheduled_events())
-        await interaction.response.send_message(embed=_build_board_embed(events), ephemeral=True)
+        await interaction.response.send_message(view=events_board_container(events), ephemeral=True)
 
     @discord.ui.button(label="Refresh Board", style=discord.ButtonStyle.secondary, emoji="🔄",
                        custom_id="static:events:refresh")
@@ -147,11 +147,18 @@ class StaticCompPanel(discord.ui.View):
                 participants = await wom.get_competition_standings(wom_id)
             except Exception:
                 pass
-        item_map = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
-        item     = item_map.get(item_name, {})
-        thumb    = sprite(item["wiki_image"]) if item.get("wiki_image") else None
-        embed    = competition_results(comp_type, item_name, participants, thumbnail=thumb, colour=item.get("colour", GOLD))
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        item_map      = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
+        item          = item_map.get(item_name, {})
+        wom           = getattr(interaction.client, "wom", None)
+        temple        = getattr(interaction.client, "temple", None)
+        from bot.utils.containers import results_container
+        view = results_container(
+            comp_type, item, participants,
+            wom_comp_url=wom.competition_url(wom_id) if (wom and wom_id) else None,
+            wom_group_url=wom.group_url() if wom else None,
+            temple_url=temple.group_url() if temple else None,
+        )
+        await interaction.followup.send(view=view, ephemeral=True)
 
     @discord.ui.button(label="WOM Competitions", style=discord.ButtonStyle.secondary, emoji="📜",
                        custom_id="static:comp:wom", row=1)

@@ -6,7 +6,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
-from bot.utils.embeds import GOLD, DARK, event_announce, reminder, error, success
+from bot.utils.embeds import GOLD, reminder, error, success
+from bot.utils.containers import events_board_container, event_announce_container
 
 
 _DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]
@@ -19,42 +20,6 @@ def _parse_dt(value: str) -> datetime | None:
         except ValueError:
             continue
     return None
-
-
-def _build_board_embed(events: list[discord.ScheduledEvent]) -> discord.Embed:
-    now      = datetime.now(timezone.utc)
-    cutoff   = now + timedelta(days=30)
-    upcoming = [
-        e for e in events
-        if e.start_time and now <= e.start_time <= cutoff
-        and e.status not in (discord.EventStatus.completed, discord.EventStatus.cancelled)
-    ]
-    upcoming.sort(key=lambda e: e.start_time)
-
-    embed = discord.Embed(
-        title="📅 Upcoming Events — Next 30 Days",
-        colour=GOLD,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_footer(text="Updates every 30 minutes • GGS Clan Bot")
-
-    if not upcoming:
-        embed.description = "No events scheduled in the next 30 days.\nMods can use `/events` to create one."
-        return embed
-
-    for event in upcoming:
-        name  = event.name
-        start = discord.utils.format_dt(event.start_time, "F")
-        rel   = discord.utils.format_dt(event.start_time, "R")
-        desc  = (event.description or "").strip()
-        value = f"{start} ({rel})"
-        if desc:
-            value += f"\n{desc[:100]}{'…' if len(desc) > 100 else ''}"
-        if event.url:
-            value += f"\n[View event]({event.url})"
-        embed.add_field(name=name, value=value, inline=False)
-
-    return embed
 
 
 class EventCreateModal(discord.ui.Modal, title="Create Event"):
@@ -138,8 +103,8 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
         if row and row[0]:
             channel = interaction.guild.get_channel(row[0])
             if channel:
-                embed = event_announce(title, desc or "No description.", start, end)
-                msg   = await channel.send(embed=embed)
+                view = event_announce_container(title, desc or "", start, end, location or None, disc_event.url if disc_event else None)
+                msg  = await channel.send(view=view)
                 await db.execute(
                     "UPDATE events SET announcement_message_id = ? WHERE id = ?",
                     (msg.id, event_id),
@@ -160,9 +125,8 @@ class EventsPanel(discord.ui.View):
 
     @discord.ui.button(label="Upcoming Events", style=discord.ButtonStyle.secondary, emoji="📋")
     async def upcoming(self, interaction: discord.Interaction, _: discord.ui.Button):
-        events = await interaction.guild.fetch_scheduled_events()
-        embed  = _build_board_embed(list(events))
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        events = list(await interaction.guild.fetch_scheduled_events())
+        await interaction.response.send_message(view=events_board_container(events), ephemeral=True)
 
     @discord.ui.button(label="Refresh Board", style=discord.ButtonStyle.secondary, emoji="🔄")
     async def refresh(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -239,18 +203,18 @@ class Events(commands.Cog):
         if not channel:
             return
 
-        events = list(await guild.fetch_scheduled_events())
-        embed  = _build_board_embed(events)
+        events    = list(await guild.fetch_scheduled_events())
+        board     = events_board_container(events)
 
         if message_id:
             try:
                 msg = await channel.fetch_message(message_id)
-                await msg.edit(embed=embed)
+                await msg.edit(view=board)
                 return
             except discord.NotFound:
                 pass
 
-        msg = await channel.send(embed=embed)
+        msg = await channel.send(view=board)
         await db.execute(
             """
             INSERT INTO guild_config (guild_id, events_board_message_id)

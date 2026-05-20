@@ -1,0 +1,215 @@
+"""Components v2 container builders for channel announcements.
+
+Used for posted messages (BotW/SotW, events). Interactive panels stay as embeds.
+Pass the returned LayoutView directly to channel.send(view=...) — discord.py sets
+the components_v2 flag automatically.
+"""
+from datetime import datetime
+
+import discord
+
+from bot.utils.wiki import sprite
+from bot.utils.embeds import GOLD
+
+
+def _links_text(pairs: list[tuple[str, str]]) -> str:
+    return "  |  ".join(f"[{label}]({url})" for label, url in pairs if url)
+
+
+# ── Competition announcement ───────────────────────────────────────────────────
+
+def competition_container(
+    comp_type: str,
+    item: dict,
+    start: datetime,
+    end: datetime,
+    wom_comp_url: str | None = None,
+    wom_group_url: str | None = None,
+    temple_url: str | None = None,
+) -> discord.ui.LayoutView:
+    icon    = "🗡️" if comp_type == "botw" else "⚔️"
+    label   = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    noun    = "boss" if comp_type == "botw" else "skill"
+    unit    = "kills" if comp_type == "botw" else "XP"
+    colour  = item.get("colour", GOLD)
+
+    view = discord.ui.LayoutView(timeout=None)
+
+    container = discord.ui.Container(
+        # Header with thumbnail
+        discord.ui.Section(
+            discord.ui.TextDisplay(
+                f"## {icon} {label} has started!\n"
+                f"### This week's {noun} is **{item['name']}**"
+            ),
+            accessory=discord.ui.Thumbnail(media=sprite(item["wiki_image"])),
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        # Timing
+        discord.ui.TextDisplay(
+            f"**Starts** {discord.utils.format_dt(start, 'F')}  /  "
+            f"{discord.utils.format_dt(start, 'R')}\n"
+            f"**Ends** {discord.utils.format_dt(end, 'F')}  /  "
+            f"{discord.utils.format_dt(end, 'R')} ⏳"
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        # Call to action
+        discord.ui.TextDisplay(
+            f"Compete for the most {item['name']} {unit} before the competition ends. "
+            f"Your progress is tracked automatically via WOM."
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        # Footer links
+        discord.ui.TextDisplay(
+            _links_text([
+                ("Competition Leaderboard", wom_comp_url),
+                ("WOM Group", wom_group_url),
+                ("TempleOSRS", temple_url),
+            ])
+        ),
+        accent_colour=colour,
+    )
+
+    view.add_item(container)
+    return view
+
+
+# ── Competition results ────────────────────────────────────────────────────────
+
+def results_container(
+    comp_type: str,
+    item: dict,
+    participants: list[dict],
+    wom_comp_url: str | None = None,
+    wom_group_url: str | None = None,
+    temple_url: str | None = None,
+) -> discord.ui.LayoutView:
+    label  = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    unit   = "kc" if comp_type == "botw" else "xp"
+    colour = item.get("colour", GOLD)
+
+    medals = ["🥇", "🥈", "🥉"]
+    if participants:
+        lines = []
+        for i, p in enumerate(participants[:10]):
+            medal = medals[i] if i < 3 else f"`{i + 1}.`"
+            lines.append(f"{medal} **{p['username']}** — {p['gained']:,} {unit}")
+        board = "\n".join(lines)
+    else:
+        board = "_No participants recorded._"
+
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(
+        discord.ui.Section(
+            discord.ui.TextDisplay(
+                f"## 🏆 {label} Results\n"
+                f"### {item['name']}"
+            ),
+            accessory=discord.ui.Thumbnail(media=sprite(item["wiki_image"])),
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(board),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(
+            _links_text([
+                ("Full Leaderboard", wom_comp_url),
+                ("WOM Group", wom_group_url),
+                ("TempleOSRS", temple_url),
+            ])
+        ),
+        accent_colour=colour,
+    )
+    view.add_item(container)
+    return view
+
+
+# ── Events board (30-day schedule) ────────────────────────────────────────────
+
+def events_board_container(events: list[discord.ScheduledEvent]) -> discord.ui.LayoutView:
+    from datetime import timezone, timedelta
+
+    now     = datetime.now(timezone.utc)
+    cutoff  = now + timedelta(days=30)
+    upcoming = [
+        e for e in events
+        if e.start_time and now <= e.start_time <= cutoff
+        and e.status not in (discord.EventStatus.completed, discord.EventStatus.cancelled)
+    ]
+    upcoming.sort(key=lambda e: e.start_time)
+
+    view = discord.ui.LayoutView(timeout=None)
+
+    children: list[discord.ui.Item] = [
+        discord.ui.TextDisplay("## 📅 Upcoming Events — Next 30 Days"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
+    ]
+
+    if not upcoming:
+        children.append(discord.ui.TextDisplay(
+            "_No events scheduled in the next 30 days._\n"
+            "Mods can create events from the control panel."
+        ))
+    else:
+        for i, event in enumerate(upcoming):
+            start = discord.utils.format_dt(event.start_time, "F")
+            rel   = discord.utils.format_dt(event.start_time, "R")
+            desc  = (event.description or "").strip()
+            body  = f"**{event.name}**\n{start}  /  {rel}"
+            if desc:
+                body += f"\n{desc[:120]}{'…' if len(desc) > 120 else ''}"
+            if event.url:
+                body += f"\n[View event]({event.url})"
+            children.append(discord.ui.TextDisplay(body))
+            if i < len(upcoming) - 1:
+                children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.small))
+
+    children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
+    children.append(discord.ui.TextDisplay(
+        f"-# Last updated {discord.utils.format_dt(now, 'R')}"
+    ))
+
+    container = discord.ui.Container(*children, accent_colour=GOLD)
+    view.add_item(container)
+    return view
+
+
+# ── Single event announcement ──────────────────────────────────────────────────
+
+def event_announce_container(
+    title: str,
+    description: str,
+    start: datetime,
+    end: datetime,
+    location: str | None = None,
+    event_url: str | None = None,
+) -> discord.ui.LayoutView:
+    view = discord.ui.LayoutView(timeout=None)
+
+    body = (
+        f"**Starts** {discord.utils.format_dt(start, 'F')}  /  {discord.utils.format_dt(start, 'R')}\n"
+        f"**Ends** {discord.utils.format_dt(end, 'F')}  /  {discord.utils.format_dt(end, 'R')}"
+    )
+    if location:
+        body += f"\n📍 {location}"
+
+    children: list[discord.ui.Item] = [
+        discord.ui.TextDisplay(f"## 📅 {title}"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(body),
+    ]
+
+    if description:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(description),
+        ]
+
+    if event_url:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(f"[View in Discord]({event_url})"),
+        ]
+
+    container = discord.ui.Container(*children, accent_colour=GOLD)
+    view.add_item(container)
+    return view

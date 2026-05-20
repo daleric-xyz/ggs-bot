@@ -9,7 +9,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
-from bot.utils.embeds import GOLD, competition_announce, competition_results, error, success
+from bot.utils.embeds import GOLD, competition_results, error, success
+from bot.utils.containers import competition_container, results_container
 from bot.utils.wiki import sprite
 
 
@@ -83,25 +84,29 @@ async def _run_competition(
     db  = bot.db
     wom = getattr(bot, "wom", None)
 
-    wom_id  = None
-    wom_url = None
+    wom_id       = None
+    wom_comp_url = None
+    wom_group_url = wom.group_url() if wom else None
+    temple_url    = bot.temple.group_url() if getattr(bot, "temple", None) else None
 
     if wom and wom.group_id:
         try:
-            data   = await wom.create_competition(
+            data         = await wom.create_competition(
                 title=f"{item['name']} {'BotW' if comp_type == 'botw' else 'SotW'}",
                 metric=item["wom_metric"],
                 starts_at=start,
                 ends_at=end,
             )
-            wom_id  = data.get("id")
-            wom_url = wom.competition_url(wom_id) if wom_id else None
+            wom_id       = data.get("id")
+            wom_comp_url = wom.competition_url(wom_id) if wom_id else None
         except Exception:
             pass
 
-    thumb = sprite(item["wiki_image"])
-    embed = competition_announce(
-        comp_type, item["name"], start, end, wom_url=wom_url, thumbnail=thumb, colour=item.get("colour", GOLD)
+    view = competition_container(
+        comp_type, item, start, end,
+        wom_comp_url=wom_comp_url,
+        wom_group_url=wom_group_url,
+        temple_url=temple_url,
     )
 
     async with db.execute(
@@ -112,7 +117,7 @@ async def _run_competition(
     if cfg and cfg[0]:
         channel = guild.get_channel(cfg[0])
         if channel:
-            await channel.send(embed=embed)
+            await channel.send(view=view)
 
     async with db.execute(
         """
@@ -331,11 +336,14 @@ class CompPanel(discord.ui.View):
             except Exception:
                 pass
 
-        item_map = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
-        item     = item_map.get(item_name, {})
-        thumb    = sprite(item["wiki_image"]) if item.get("wiki_image") else None
-        embed    = competition_results(comp_type, item_name, participants, thumbnail=thumb, colour=item.get("colour", GOLD))
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        item_map      = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
+        item          = item_map.get(item_name, {})
+        wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
+        wom_group_url = wom.group_url() if wom else None
+        temple        = getattr(interaction.client, "temple", None)
+        temple_url    = temple.group_url() if temple else None
+        view          = results_container(comp_type, item, participants, wom_comp_url, wom_group_url, temple_url)
+        await interaction.followup.send(view=view, ephemeral=True)
 
     @discord.ui.button(label="WOM Competitions", style=discord.ButtonStyle.secondary, emoji="📜", row=1)
     async def wom_competitions(self, interaction: discord.Interaction, _: discord.ui.Button):

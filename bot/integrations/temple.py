@@ -5,6 +5,9 @@ BASE = "https://templeosrs.com/api"
 
 
 class TempleClient:
+    def group_url(self) -> str:
+        return f"https://templeosrs.com/groups/overview.php?id={self.group_id}"
+
     def __init__(self, group_id: int):
         self.group_id = group_id
         self._session: aiohttp.ClientSession | None = None
