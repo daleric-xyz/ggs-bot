@@ -4,40 +4,40 @@ from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS guild_config (
-    guild_id         INTEGER PRIMARY KEY,
-    events_channel_id      INTEGER,
-    reminders_channel_id   INTEGER,
+    guild_id                 INTEGER PRIMARY KEY,
+    events_channel_id        INTEGER,
+    events_board_channel_id  INTEGER,
+    events_board_message_id  INTEGER,
+    reminders_channel_id     INTEGER,
     announcements_channel_id INTEGER,
-    mod_role_id            INTEGER,
-    admin_role_id          INTEGER,
-    wom_group_id           INTEGER,
-    temple_group_id        INTEGER,
-    gcal_calendar_id       TEXT,
-    botw_enabled           INTEGER DEFAULT 1,
-    sotw_enabled           INTEGER DEFAULT 1,
-    botw_frequency         TEXT    DEFAULT 'weekly',
-    sotw_frequency         TEXT    DEFAULT 'weekly',
-    botw_day               INTEGER DEFAULT 0,
-    sotw_day               INTEGER DEFAULT 0
+    mod_role_id              INTEGER,
+    admin_role_id            INTEGER,
+    wom_group_id             INTEGER,
+    temple_group_id          INTEGER,
+    botw_enabled             INTEGER DEFAULT 1,
+    sotw_enabled             INTEGER DEFAULT 1,
+    botw_frequency           TEXT    DEFAULT 'weekly',
+    sotw_frequency           TEXT    DEFAULT 'weekly',
+    botw_day                 INTEGER DEFAULT 0,
+    sotw_day                 INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS events (
-    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
-    guild_id               INTEGER NOT NULL,
-    discord_event_id       INTEGER,
-    wom_competition_id     INTEGER,
-    gcal_event_id          TEXT,
-    title                  TEXT    NOT NULL,
-    description            TEXT,
-    event_type             TEXT    DEFAULT 'custom',
-    boss_or_skill          TEXT,
-    start_time             INTEGER NOT NULL,
-    end_time               INTEGER NOT NULL,
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id                INTEGER NOT NULL,
+    discord_event_id        INTEGER,
+    wom_competition_id      INTEGER,
+    title                   TEXT    NOT NULL,
+    description             TEXT,
+    event_type              TEXT    DEFAULT 'custom',
+    boss_or_skill           TEXT,
+    start_time              INTEGER NOT NULL,
+    end_time                INTEGER NOT NULL,
     announcement_message_id INTEGER,
-    created_at             INTEGER DEFAULT (unixepoch()),
-    reminder_24h_sent      INTEGER DEFAULT 0,
-    reminder_1h_sent       INTEGER DEFAULT 0,
-    reminder_10m_sent      INTEGER DEFAULT 0
+    created_at              INTEGER DEFAULT (unixepoch()),
+    reminder_24h_sent       INTEGER DEFAULT 0,
+    reminder_1h_sent        INTEGER DEFAULT 0,
+    reminder_10m_sent       INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS polls (

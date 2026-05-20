@@ -1,4 +1,4 @@
-"""WiseOldMan API v2 client."""
+"""WiseOldMan API v2 client. Read endpoints need no key; write endpoints use the group verification code."""
 import aiohttp
 from datetime import datetime
 
@@ -6,48 +6,44 @@ BASE = "https://api.wiseoldman.net/v2"
 
 
 class WOMClient:
-    def __init__(self, group_id: int, api_key: str):
+    def __init__(self, group_id: int, api_key: str = ""):
         self.group_id = group_id
         self.api_key  = api_key
         self._session: aiohttp.ClientSession | None = None
 
-    async def _get_session(self) -> aiohttp.ClientSession:
+    async def _session_(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(headers={"x-api-key": self.api_key})
+            self._session = aiohttp.ClientSession()
         return self._session
 
     async def close(self) -> None:
         if self._session and not self._session.closed:
             await self._session.close()
 
-    async def create_competition(
-        self,
-        title: str,
-        metric: str,
-        starts_at: datetime,
-        ends_at: datetime,
-    ) -> dict:
-        session = await self._get_session()
-        payload = {
-            "title":                  title,
-            "metric":                 metric,
-            "startsAt":               starts_at.isoformat(),
-            "endsAt":                 ends_at.isoformat(),
-            "groupId":                self.group_id,
-            "groupVerificationCode":  self.api_key,
-        }
-        async with session.post(f"{BASE}/competitions", json=payload) as r:
+    # ── Read endpoints (no auth) ──────────────────────────────────────────
+
+    async def get_group(self) -> dict:
+        s = await self._session_()
+        async with s.get(f"{BASE}/groups/{self.group_id}") as r:
+            r.raise_for_status()
+            return await r.json()
+
+    async def get_group_competitions(self) -> list[dict]:
+        """All competitions for the group (upcoming, ongoing, and recent)."""
+        s = await self._session_()
+        async with s.get(f"{BASE}/groups/{self.group_id}/competitions") as r:
             r.raise_for_status()
             return await r.json()
 
     async def get_competition(self, competition_id: int) -> dict:
-        session = await self._get_session()
-        async with session.get(f"{BASE}/competitions/{competition_id}") as r:
+        s = await self._session_()
+        async with s.get(f"{BASE}/competitions/{competition_id}") as r:
             r.raise_for_status()
             return await r.json()
 
-    async def get_competition_top5(self, competition_id: int) -> list[dict]:
-        data = await self.get_competition(competition_id)
+    async def get_competition_standings(self, competition_id: int) -> list[dict]:
+        """Top 10 participants sorted by gains descending."""
+        data         = await self.get_competition(competition_id)
         participants = data.get("participations", [])
         participants.sort(key=lambda p: p.get("progress", {}).get("gained", 0), reverse=True)
         return [
@@ -59,11 +55,46 @@ class WOMClient:
             for i, p in enumerate(participants[:10])
         ]
 
+    async def get_group_members(self) -> list[dict]:
+        s = await self._session_()
+        async with s.get(f"{BASE}/groups/{self.group_id}/members") as r:
+            r.raise_for_status()
+            return await r.json()
+
+    # ── Write endpoints (require group verification code) ─────────────────
+
+    async def create_competition(
+        self,
+        title: str,
+        metric: str,
+        starts_at: datetime,
+        ends_at: datetime,
+    ) -> dict:
+        if not self.api_key:
+            raise ValueError("WOM group verification code required to create competitions.")
+        s = await self._session_()
+        payload = {
+            "title":                 title,
+            "metric":                metric,
+            "startsAt":              starts_at.isoformat(),
+            "endsAt":                ends_at.isoformat(),
+            "groupId":               self.group_id,
+            "groupVerificationCode": self.api_key,
+        }
+        async with s.post(f"{BASE}/competitions", json=payload) as r:
+            r.raise_for_status()
+            return await r.json()
+
+    async def delete_competition(self, competition_id: int) -> None:
+        if not self.api_key:
+            raise ValueError("WOM group verification code required to delete competitions.")
+        s = await self._session_()
+        payload = {"groupVerificationCode": self.api_key}
+        async with s.delete(f"{BASE}/competitions/{competition_id}", json=payload) as r:
+            r.raise_for_status()
+
     def competition_url(self, competition_id: int) -> str:
         return f"https://wiseoldman.net/competitions/{competition_id}"
 
-    async def get_group_members(self) -> list[dict]:
-        session = await self._get_session()
-        async with session.get(f"{BASE}/groups/{self.group_id}/members") as r:
-            r.raise_for_status()
-            return await r.json()
+    def group_url(self) -> str:
+        return f"https://wiseoldman.net/groups/{self.group_id}"

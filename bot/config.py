@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -13,8 +13,6 @@ class Config:
     wom_group_id: int = 0
     wom_api_key: str = ""
     temple_group_id: int = 0
-    gcal_credentials_file: str = "credentials.json"
-    gcal_calendar_id: str = ""
 
 
 def load_config() -> Config:
@@ -26,6 +24,4 @@ def load_config() -> Config:
         wom_group_id=int(os.getenv("WOM_GROUP_ID", "0")),
         wom_api_key=os.getenv("WOM_API_KEY", ""),
         temple_group_id=int(os.getenv("TEMPLE_GROUP_ID", "0")),
-        gcal_credentials_file=os.getenv("GCAL_CREDENTIALS_FILE", "credentials.json"),
-        gcal_calendar_id=os.getenv("GCAL_CALENDAR_ID", ""),
     )

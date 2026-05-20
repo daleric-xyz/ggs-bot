@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from pathlib import Path
 
@@ -9,7 +8,6 @@ from bot.config import load_config
 from bot.database import init_db, connect
 from bot.integrations.wom import WOMClient
 from bot.integrations.temple import TempleClient
-from bot.integrations.gcal import GCalClient
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,6 +29,7 @@ class GGSBot(commands.Bot):
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
+        intents.guild_scheduled_events = True
         super().__init__(
             command_prefix="!",
             intents=intents,
@@ -39,7 +38,6 @@ class GGSBot(commands.Bot):
         self.db = None
         self.wom: WOMClient | None = None
         self.temple: TempleClient | None = None
-        self.gcal: GCalClient | None = None
 
     async def setup_hook(self):
         await init_db(self.config.database_path)
@@ -49,8 +47,6 @@ class GGSBot(commands.Bot):
             self.wom = WOMClient(self.config.wom_group_id, self.config.wom_api_key)
         if self.config.temple_group_id:
             self.temple = TempleClient(self.config.temple_group_id)
-        if self.config.gcal_calendar_id and Path(self.config.gcal_credentials_file).exists():
-            self.gcal = GCalClient(self.config.gcal_credentials_file, self.config.gcal_calendar_id)
 
         for cog in COGS:
             await self.load_extension(cog)

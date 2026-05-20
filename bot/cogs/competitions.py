@@ -184,6 +184,86 @@ class SkillSelect(discord.ui.Select):
         )
 
 
+class WOMCompetitionsView(discord.ui.View):
+    """Shows WOM competitions with a select to view standings or delete."""
+    def __init__(self, competitions: list[dict], wom):
+        super().__init__(timeout=120)
+        self.competitions = competitions
+        self.wom = wom
+
+        now = datetime.now(timezone.utc)
+        options = []
+        for comp in competitions[:25]:
+            ends_at   = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
+            status    = "🟢" if ends_at > now else "🔴"
+            label     = f"{status} {comp['title']}"[:100]
+            options.append(discord.SelectOption(label=label, value=str(comp["id"])))
+
+        if options:
+            self.add_item(WOMCompSelect(options, wom))
+
+
+class WOMCompSelect(discord.ui.Select):
+    def __init__(self, options: list[discord.SelectOption], wom):
+        super().__init__(placeholder="Select a competition to view…", options=options)
+        self.wom = wom
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        comp_id = int(self.values[0])
+        try:
+            participants = await self.wom.get_competition_standings(comp_id)
+            comp         = await self.wom.get_competition(comp_id)
+        except Exception as exc:
+            await interaction.followup.send(embed=error(f"WOM error: {exc}"), ephemeral=True)
+            return
+
+        metric     = comp.get("metric", "")
+        comp_type  = "botw" if metric not in [s["wom_metric"] for s in SKILLS] else "sotw"
+        item_name  = comp.get("title", metric)
+        item_map   = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
+        item       = item_map.get(item_name, {})
+        thumb      = sprite(item["wiki_image"]) if item.get("wiki_image") else None
+
+        ends_at  = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
+        is_live  = ends_at > datetime.now(timezone.utc)
+
+        embed = competition_results(
+            comp_type, comp.get("title", metric), participants,
+            thumbnail=thumb, colour=item.get("colour", GOLD),
+        )
+        embed.add_field(
+            name="Status",
+            value=f"{'🟢 Live' if is_live else '🔴 Ended'} • [View on WOM]({self.wom.competition_url(comp_id)})",
+            inline=False,
+        )
+        view = WOMCompActionView(comp_id, self.wom) if is_live else None
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
+
+class WOMCompActionView(discord.ui.View):
+    def __init__(self, comp_id: int, wom):
+        super().__init__(timeout=60)
+        self.comp_id = comp_id
+        self.wom     = wom
+
+    @discord.ui.button(label="Delete Competition", style=discord.ButtonStyle.danger, emoji="🗑️")
+    async def delete_comp(self, interaction: discord.Interaction, _: discord.ui.Button):
+        if not self.wom.api_key:
+            await interaction.response.send_message(
+                embed=error("WOM verification code not set — add `WOM_API_KEY` to your `.env`."),
+                ephemeral=True,
+            )
+            return
+        try:
+            await self.wom.delete_competition(self.comp_id)
+            await interaction.response.send_message(
+                embed=success(f"Competition `{self.comp_id}` deleted from WOM."), ephemeral=True
+            )
+        except Exception as exc:
+            await interaction.response.send_message(embed=error(str(exc)), ephemeral=True)
+
+
 class CompPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
@@ -228,7 +308,7 @@ class CompPanel(discord.ui.View):
 
         async with db.execute(
             """
-            SELECT id, title, event_type, boss_or_skill, wom_competition_id, start_time, end_time
+            SELECT id, title, event_type, boss_or_skill, wom_competition_id
             FROM events
             WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ?
             ORDER BY start_time DESC LIMIT 1
@@ -241,22 +321,55 @@ class CompPanel(discord.ui.View):
             await interaction.followup.send(embed=error("No active competition found."), ephemeral=True)
             return
 
-        _, title, comp_type, item_name, wom_id, *_ = row
+        _, title, comp_type, item_name, wom_id = row
         participants = []
 
         wom = getattr(interaction.client, "wom", None)
         if wom and wom_id:
             try:
-                participants = await wom.get_competition_top5(wom_id)
+                participants = await wom.get_competition_standings(wom_id)
             except Exception:
                 pass
 
         item_map = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
         item     = item_map.get(item_name, {})
-        thumb    = sprite(item.get("wiki_image", "")) if item else None
+        thumb    = sprite(item["wiki_image"]) if item.get("wiki_image") else None
         embed    = competition_results(comp_type, item_name, participants, thumbnail=thumb, colour=item.get("colour", GOLD))
-
         await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @discord.ui.button(label="WOM Competitions", style=discord.ButtonStyle.secondary, emoji="📜", row=1)
+    async def wom_competitions(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        wom = getattr(interaction.client, "wom", None)
+        if not wom:
+            await interaction.followup.send(
+                embed=error("WOM not configured. Set `WOM_GROUP_ID` in your `.env`."), ephemeral=True
+            )
+            return
+        try:
+            competitions = await wom.get_group_competitions()
+        except Exception as exc:
+            await interaction.followup.send(embed=error(f"WOM error: {exc}"), ephemeral=True)
+            return
+
+        if not competitions:
+            await interaction.followup.send(embed=error("No competitions found for this group."), ephemeral=True)
+            return
+
+        now   = datetime.now(timezone.utc)
+        embed = discord.Embed(title="📜 WOM Competitions", colour=GOLD)
+        for comp in competitions[:10]:
+            ends_at  = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
+            starts_at = datetime.fromisoformat(comp["startsAt"].replace("Z", "+00:00"))
+            status   = "🟢 Live" if starts_at <= now <= ends_at else ("⏳ Upcoming" if now < starts_at else "🔴 Ended")
+            embed.add_field(
+                name=f"{comp['title']} (#{comp['id']})",
+                value=f"{status}\n{discord.utils.format_dt(starts_at, 'd')} → {discord.utils.format_dt(ends_at, 'd')}",
+                inline=True,
+            )
+
+        view = WOMCompetitionsView(competitions, wom)
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
 
 class Competitions(commands.Cog):
