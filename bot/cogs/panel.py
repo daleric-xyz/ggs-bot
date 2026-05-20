@@ -50,86 +50,82 @@ class ClanManagementPanel(discord.ui.LayoutView):
     def __init__(self, logo_url: str | None = None):
         super().__init__(timeout=None)
 
-        # ── Header ────────────────────────────────────────────────────────────
+        SEP_LG = discord.ui.Separator(spacing=discord.SeparatorSpacing.large)
+        SEP_SM = discord.ui.Separator(spacing=discord.SeparatorSpacing.small)
+
         header_text = discord.ui.TextDisplay(
             "# GGs Clan Management\n"
             "Manage clan events, competitions, polls, and announcements. "
             "All actions are mod-only."
         )
-        if logo_url:
-            header_inner = discord.ui.Section(
-                header_text,
-                accessory=discord.ui.Thumbnail(media=logo_url),
-            )
-        else:
-            header_inner = header_text
+        header = (
+            discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=logo_url))
+            if logo_url else header_text
+        )
 
-        self.add_item(discord.ui.Container(header_inner, accent_colour=GOLD))
-
-        # ── Events ────────────────────────────────────────────────────────────
         self.add_item(discord.ui.Container(
+            # ── Header ────────────────────────────────────────────────────────
+            header,
+            SEP_LG,
+
+            # ── Events ────────────────────────────────────────────────────────
             discord.ui.TextDisplay(
                 "## 📅 Events\n"
                 "Create and manage clan events. "
                 "New events are announced in the events channel and added to the 30-day board."
             ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
                 _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
                 _btn("Refresh Board",   S.secondary, "🔄", "static:events:refresh",  self._on_refresh),
             ),
-            accent_colour=GOLD,
-        ))
+            SEP_LG,
 
-        # ── Competitions ──────────────────────────────────────────────────────
-        self.add_item(discord.ui.Container(
+            # ── Competitions ──────────────────────────────────────────────────
             discord.ui.TextDisplay(
                 "## 🏆 Competitions\n"
                 "Manage Boss of the Week and Skill of the Week.\n"
                 "**Auto** picks the least-recently-used from the rotation pool. "
                 "**Pick** lets you choose manually."
             ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            SEP_SM,
             discord.ui.ActionRow(
-                _btn("Auto BotW", S.success,  "🗡️", "static:comp:auto_botw", self._on_auto_botw),
-                _btn("Pick BotW", S.primary,  "🔍", "static:comp:pick_botw", self._on_pick_botw),
-                _btn("Auto SotW", S.success,  "⚔️", "static:comp:auto_sotw", self._on_auto_sotw),
-                _btn("Pick SotW", S.primary,  "🔍", "static:comp:pick_sotw", self._on_pick_sotw),
+                _btn("Auto BotW", S.success, "🗡️", "static:comp:auto_botw", self._on_auto_botw),
+                _btn("Pick BotW", S.primary, "🔍", "static:comp:pick_botw", self._on_pick_botw),
+                _btn("Auto SotW", S.success, "⚔️", "static:comp:auto_sotw", self._on_auto_sotw),
+                _btn("Pick SotW", S.primary, "🔍", "static:comp:pick_sotw", self._on_pick_sotw),
             ),
             discord.ui.ActionRow(
                 _btn("Results",          S.secondary, "🏆", "static:comp:results", self._on_results),
                 _btn("WOM Competitions", S.secondary, "📜", "static:comp:wom",     self._on_wom),
             ),
-            accent_colour=GOLD,
-        ))
+            SEP_LG,
 
-        # ── Polls ─────────────────────────────────────────────────────────────
-        self.add_item(discord.ui.Container(
+            # ── Polls ─────────────────────────────────────────────────────────
             discord.ui.TextDisplay(
                 "## 📊 Polls\n"
                 "Create polls for the clan. "
                 "Members vote using the buttons on each poll message."
             ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Create Poll",  S.success,   "📊", "static:polls:create", self._on_create_poll),
                 _btn("Active Polls", S.secondary, "📋", "static:polls:list",   self._on_list_polls),
             ),
-            accent_colour=GOLD,
-        ))
+            SEP_LG,
 
-        # ── Announcements ─────────────────────────────────────────────────────
-        self.add_item(discord.ui.Container(
+            # ── Announcements ─────────────────────────────────────────────────
             discord.ui.TextDisplay(
                 "## 📣 Announcements\n"
                 "Post a clan announcement. "
                 "Defaults to the configured announcements channel — override per post if needed."
             ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Post Announcement", S.success, "📣", "static:announce:post", self._on_announce),
             ),
+
             accent_colour=GOLD,
         ))
 
