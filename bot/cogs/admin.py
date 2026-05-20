@@ -1,0 +1,161 @@
+"""Admin panel — configure channels, roles, and competition settings."""
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from bot.utils.checks import is_mod
+from bot.utils.embeds import GOLD, GREEN, error, success
+
+
+class AdminChannelModal(discord.ui.Modal, title="Configure Channels"):
+    events_channel = discord.ui.TextInput(
+        label="Events Channel ID",
+        placeholder="Right-click channel → Copy ID",
+        required=False,
+    )
+    reminders_channel = discord.ui.TextInput(
+        label="Reminders Channel ID",
+        placeholder="Right-click channel → Copy ID",
+        required=False,
+    )
+    announcements_channel = discord.ui.TextInput(
+        label="Announcements Channel ID",
+        placeholder="Right-click channel → Copy ID",
+        required=False,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        updates = {}
+        if self.events_channel.value.strip():
+            updates["events_channel_id"] = int(self.events_channel.value.strip())
+        if self.reminders_channel.value.strip():
+            updates["reminders_channel_id"] = int(self.reminders_channel.value.strip())
+        if self.announcements_channel.value.strip():
+            updates["announcements_channel_id"] = int(self.announcements_channel.value.strip())
+
+        if not updates:
+            await interaction.response.send_message(embed=error("No values provided."), ephemeral=True)
+            return
+
+        await _upsert_config(interaction, updates)
+        await interaction.response.send_message(embed=success("Channels updated."), ephemeral=True)
+
+
+class AdminRoleModal(discord.ui.Modal, title="Configure Mod Roles"):
+    mod_role = discord.ui.TextInput(
+        label="Mod Role ID",
+        placeholder="Right-click role → Copy ID",
+        required=False,
+    )
+    admin_role = discord.ui.TextInput(
+        label="Admin Role ID",
+        placeholder="Right-click role → Copy ID",
+        required=False,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        updates = {}
+        if self.mod_role.value.strip():
+            updates["mod_role_id"] = int(self.mod_role.value.strip())
+        if self.admin_role.value.strip():
+            updates["admin_role_id"] = int(self.admin_role.value.strip())
+
+        if not updates:
+            await interaction.response.send_message(embed=error("No values provided."), ephemeral=True)
+            return
+
+        await _upsert_config(interaction, updates)
+        await interaction.response.send_message(embed=success("Roles updated."), ephemeral=True)
+
+
+class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
+    wom_group_id = discord.ui.TextInput(label="WOM Group ID",      required=False)
+    temple_id    = discord.ui.TextInput(label="TempleOSRS Group ID", required=False)
+    gcal_id      = discord.ui.TextInput(label="Google Calendar ID", required=False)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        updates = {}
+        if self.wom_group_id.value.strip():
+            updates["wom_group_id"] = int(self.wom_group_id.value.strip())
+        if self.temple_id.value.strip():
+            updates["temple_group_id"] = int(self.temple_id.value.strip())
+        if self.gcal_id.value.strip():
+            updates["gcal_calendar_id"] = self.gcal_id.value.strip()
+
+        if not updates:
+            await interaction.response.send_message(embed=error("No values provided."), ephemeral=True)
+            return
+
+        await _upsert_config(interaction, updates)
+        await interaction.response.send_message(embed=success("Integrations updated."), ephemeral=True)
+
+
+class AdminPanel(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=120)
+
+    @discord.ui.button(label="Channels", style=discord.ButtonStyle.primary, emoji="📢")
+    async def channels(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(AdminChannelModal())
+
+    @discord.ui.button(label="Roles", style=discord.ButtonStyle.primary, emoji="🛡️")
+    async def roles(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(AdminRoleModal())
+
+    @discord.ui.button(label="Integrations", style=discord.ButtonStyle.primary, emoji="🔗")
+    async def integrations(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(AdminIntegrationsModal())
+
+    @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋")
+    async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):
+        async with interaction.client.db.execute(
+            "SELECT * FROM guild_config WHERE guild_id = ?", (interaction.guild_id,)
+        ) as cur:
+            row = await cur.fetchone()
+            cols = [d[0] for d in cur.description] if cur.description else []
+
+        embed = discord.Embed(title="⚙️ Current Config", colour=GOLD)
+        if row:
+            data = dict(zip(cols, row))
+            for k, v in data.items():
+                if k == "guild_id":
+                    continue
+                embed.add_field(name=k.replace("_", " ").title(), value=str(v) if v else "—", inline=True)
+        else:
+            embed.description = "No config set yet."
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+class Admin(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @app_commands.command(name="admin", description="Open the clan bot admin panel")
+    @is_mod()
+    async def admin(self, interaction: discord.Interaction):
+        embed = discord.Embed(
+            title="⚙️ Admin Panel",
+            description="Configure the bot for this server. Select an option below.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminPanel(), ephemeral=True)
+
+
+async def _upsert_config(interaction: discord.Interaction, updates: dict) -> None:
+    db = interaction.client.db
+    cols   = ", ".join(updates.keys())
+    placeholders = ", ".join("?" for _ in updates)
+    on_conflict = ", ".join(f"{k} = excluded.{k}" for k in updates)
+    await db.execute(
+        f"""
+        INSERT INTO guild_config (guild_id, {cols})
+        VALUES (?, {placeholders})
+        ON CONFLICT(guild_id) DO UPDATE SET {on_conflict}
+        """,
+        (interaction.guild_id, *updates.values()),
+    )
+    await db.commit()
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Admin(bot))
