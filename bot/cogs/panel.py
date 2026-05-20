@@ -1,4 +1,4 @@
-"""Static persistent control panel — container-based, posted directly to a channel."""
+"""Single persistent control panel — one message, all panels combined in one LayoutView."""
 import discord
 from discord.ext import commands
 from pathlib import Path
@@ -7,6 +7,9 @@ from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import announcement_container
 
 LOGO_PATH = Path("assets/clan_logo.png")
+
+S = discord.ButtonStyle
+B = discord.ui.Button
 
 
 # ── Permission helper ─────────────────────────────────────────────────────────
@@ -34,16 +37,36 @@ async def _deny(interaction: discord.Interaction) -> None:
 
 
 def _btn(label: str, style: discord.ButtonStyle, emoji: str, custom_id: str, cb) -> discord.ui.Button:
-    b = discord.ui.Button(label=label, style=style, emoji=emoji, custom_id=custom_id)
+    b = B(label=label, style=style, emoji=emoji, custom_id=custom_id)
     b.callback = cb
     return b
 
 
-# ── Events panel ──────────────────────────────────────────────────────────────
+# ── Single combined panel ─────────────────────────────────────────────────────
 
-class StaticEventsPanel(discord.ui.LayoutView):
-    def __init__(self):
+class ClanManagementPanel(discord.ui.LayoutView):
+    """All four management panels in one message."""
+
+    def __init__(self, logo_url: str | None = None):
         super().__init__(timeout=None)
+
+        # ── Header ────────────────────────────────────────────────────────────
+        header_text = discord.ui.TextDisplay(
+            "# GGs Clan Management\n"
+            "Manage clan events, competitions, polls, and announcements. "
+            "All actions are mod-only."
+        )
+        if logo_url:
+            header_inner = discord.ui.Section(
+                header_text,
+                accessory=discord.ui.Thumbnail(media=logo_url),
+            )
+        else:
+            header_inner = header_text
+
+        self.add_item(discord.ui.Container(header_inner, accent_colour=GOLD))
+
+        # ── Events ────────────────────────────────────────────────────────────
         self.add_item(discord.ui.Container(
             discord.ui.TextDisplay(
                 "## 📅 Events\n"
@@ -51,12 +74,66 @@ class StaticEventsPanel(discord.ui.LayoutView):
                 "New events are announced in the events channel and added to the 30-day board."
             ),
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(
+                _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
+                _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
+                _btn("Refresh Board",   S.secondary, "🔄", "static:events:refresh",  self._on_refresh),
+            ),
             accent_colour=GOLD,
         ))
-        create  = _btn("Create Event",    discord.ButtonStyle.success,   "📅", "static:events:create",   self._on_create)
-        upcoming = _btn("Upcoming Events", discord.ButtonStyle.secondary, "📋", "static:events:upcoming", self._on_upcoming)
-        refresh  = _btn("Refresh Board",   discord.ButtonStyle.secondary, "🔄", "static:events:refresh",  self._on_refresh)
-        self.add_item(discord.ui.ActionRow(create, upcoming, refresh))
+
+        # ── Competitions ──────────────────────────────────────────────────────
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(
+                "## 🏆 Competitions\n"
+                "Manage Boss of the Week and Skill of the Week.\n"
+                "**Auto** picks the least-recently-used from the rotation pool. "
+                "**Pick** lets you choose manually."
+            ),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(
+                _btn("Auto BotW", S.success,  "🗡️", "static:comp:auto_botw", self._on_auto_botw),
+                _btn("Pick BotW", S.primary,  "🔍", "static:comp:pick_botw", self._on_pick_botw),
+                _btn("Auto SotW", S.success,  "⚔️", "static:comp:auto_sotw", self._on_auto_sotw),
+                _btn("Pick SotW", S.primary,  "🔍", "static:comp:pick_sotw", self._on_pick_sotw),
+            ),
+            discord.ui.ActionRow(
+                _btn("Results",          S.secondary, "🏆", "static:comp:results", self._on_results),
+                _btn("WOM Competitions", S.secondary, "📜", "static:comp:wom",     self._on_wom),
+            ),
+            accent_colour=GOLD,
+        ))
+
+        # ── Polls ─────────────────────────────────────────────────────────────
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(
+                "## 📊 Polls\n"
+                "Create polls for the clan. "
+                "Members vote using the buttons on each poll message."
+            ),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(
+                _btn("Create Poll",  S.success,   "📊", "static:polls:create", self._on_create_poll),
+                _btn("Active Polls", S.secondary, "📋", "static:polls:list",   self._on_list_polls),
+            ),
+            accent_colour=GOLD,
+        ))
+
+        # ── Announcements ─────────────────────────────────────────────────────
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(
+                "## 📣 Announcements\n"
+                "Post a clan announcement. "
+                "Defaults to the configured announcements channel — override per post if needed."
+            ),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(
+                _btn("Post Announcement", S.success, "📣", "static:announce:post", self._on_announce),
+            ),
+            accent_colour=GOLD,
+        ))
+
+    # ── Event callbacks ───────────────────────────────────────────────────────
 
     async def _on_create(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
@@ -74,32 +151,7 @@ class StaticEventsPanel(discord.ui.LayoutView):
         await interaction.client.get_cog("Events").refresh_board(interaction.guild)
         await interaction.followup.send("Events board refreshed.", ephemeral=True)
 
-
-# ── Competition panel ─────────────────────────────────────────────────────────
-
-class StaticCompPanel(discord.ui.LayoutView):
-    def __init__(self):
-        super().__init__(timeout=None)
-        self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(
-                "## 🏆 Competitions\n"
-                "Manage Boss of the Week and Skill of the Week.\n"
-                "**Auto** picks the least-recently-used from the rotation pool. "
-                "**Pick** lets you choose manually."
-            ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            accent_colour=GOLD,
-        ))
-        self.add_item(discord.ui.ActionRow(
-            _btn("Auto BotW",  discord.ButtonStyle.success,   "🗡️", "static:comp:auto_botw", self._on_auto_botw),
-            _btn("Pick BotW",  discord.ButtonStyle.primary,   "🔍", "static:comp:pick_botw", self._on_pick_botw),
-            _btn("Auto SotW",  discord.ButtonStyle.success,   "⚔️", "static:comp:auto_sotw", self._on_auto_sotw),
-            _btn("Pick SotW",  discord.ButtonStyle.primary,   "🔍", "static:comp:pick_sotw", self._on_pick_sotw),
-        ))
-        self.add_item(discord.ui.ActionRow(
-            _btn("Results",          discord.ButtonStyle.secondary, "🏆", "static:comp:results", self._on_results),
-            _btn("WOM Competitions", discord.ButtonStyle.secondary, "📜", "static:comp:wom",     self._on_wom),
-        ))
+    # ── Competition callbacks ─────────────────────────────────────────────────
 
     async def _on_auto_botw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
@@ -148,7 +200,8 @@ class StaticCompPanel(discord.ui.LayoutView):
         if not row:
             return await interaction.followup.send(embed=error("No active competition."), ephemeral=True)
         comp_type, item_name, wom_id = row
-        wom, temple  = getattr(interaction.client, "wom", None), getattr(interaction.client, "temple", None)
+        wom    = getattr(interaction.client, "wom", None)
+        temple = getattr(interaction.client, "temple", None)
         participants = []
         if wom and wom_id:
             try: participants = await wom.get_competition_standings(wom_id)
@@ -188,32 +241,14 @@ class StaticCompPanel(discord.ui.LayoutView):
             )
         await interaction.followup.send(embed=embed, view=WOMCompetitionsView(competitions, wom), ephemeral=True)
 
+    # ── Poll callbacks ────────────────────────────────────────────────────────
 
-# ── Poll panel ────────────────────────────────────────────────────────────────
-
-class StaticPollPanel(discord.ui.LayoutView):
-    def __init__(self):
-        super().__init__(timeout=None)
-        self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(
-                "## 📊 Polls\n"
-                "Create polls for the clan. "
-                "Members vote using the buttons on each poll message."
-            ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            accent_colour=GOLD,
-        ))
-        self.add_item(discord.ui.ActionRow(
-            _btn("Create Poll",  discord.ButtonStyle.success,   "📊", "static:polls:create", self._on_create),
-            _btn("Active Polls", discord.ButtonStyle.secondary, "📋", "static:polls:list",   self._on_list),
-        ))
-
-    async def _on_create(self, interaction: discord.Interaction):
+    async def _on_create_poll(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         from bot.cogs.polls import PollCreateModal
         await interaction.response.send_modal(PollCreateModal())
 
-    async def _on_list(self, interaction: discord.Interaction):
+    async def _on_list_polls(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         from datetime import datetime, timezone
         async with interaction.client.db.execute(
@@ -231,8 +266,30 @@ class StaticPollPanel(discord.ui.LayoutView):
             embed.add_field(name=f"#{pid} — {question}", value=f"Closes {ts}", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
+    # ── Announcement callbacks ────────────────────────────────────────────────
 
-# ── Announcement panel ────────────────────────────────────────────────────────
+    async def _on_announce(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction): return await _deny(interaction)
+        async with interaction.client.db.execute(
+            "SELECT announcements_channel_id FROM guild_config WHERE guild_id = ?",
+            (interaction.guild_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        default_id = row[0] if row else None
+        ch = interaction.guild.get_channel(default_id) if default_id else None
+        desc = (
+            f"Default channel: {ch.mention}" if ch
+            else "⚠️ No default channel set — configure one in `/admin` → Channels."
+        )
+        embed = discord.Embed(
+            title="📣 Post Announcement",
+            description=desc + "\n\nOptionally override the channel below, then click **Write Announcement**.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AnnouncementChannelView(default_id), ephemeral=True)
+
+
+# ── Announcement flow ─────────────────────────────────────────────────────────
 
 class AnnouncementChannelView(discord.ui.View):
     def __init__(self, default_channel_id: int | None):
@@ -254,8 +311,7 @@ class AnnouncementChannelView(discord.ui.View):
     async def write(self, interaction: discord.Interaction, _: discord.ui.Button):
         if not self.channel_id:
             await interaction.response.send_message(
-                embed=error("No announcements channel configured. Set one in `/admin` → Channels."),
-                ephemeral=True,
+                embed=error("No channel configured. Set one in `/admin` → Channels."), ephemeral=True
             )
             return
         await interaction.response.send_modal(AnnouncementModal(self.channel_id))
@@ -275,137 +331,52 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
             await interaction.response.send_message(embed=error("Channel not found."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        view = announcement_container(self.ann_title.value.strip(), self.body.value.strip(), interaction.user)
-        await channel.send(view=view)
+        await channel.send(view=announcement_container(
+            self.ann_title.value.strip(), self.body.value.strip(), interaction.user
+        ))
         await interaction.followup.send(embed=success(f"Announcement posted to {channel.mention}."), ephemeral=True)
-
-
-class StaticAnnouncePanel(discord.ui.LayoutView):
-    def __init__(self):
-        super().__init__(timeout=None)
-        self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(
-                "## 📣 Announcements\n"
-                "Post a clan announcement. "
-                "Defaults to the configured announcements channel — override per post if needed."
-            ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            accent_colour=GOLD,
-        ))
-        self.add_item(discord.ui.ActionRow(
-            _btn("Post Announcement", discord.ButtonStyle.success, "📣", "static:announce:post", self._on_post),
-        ))
-
-    async def _on_post(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
-        async with interaction.client.db.execute(
-            "SELECT announcements_channel_id FROM guild_config WHERE guild_id = ?",
-            (interaction.guild_id,),
-        ) as cur:
-            row = await cur.fetchone()
-        default_id = row[0] if row else None
-        ch = interaction.guild.get_channel(default_id) if default_id else None
-        desc = (
-            f"Default channel: {ch.mention}" if ch
-            else "⚠️ No default channel set — pick one below or configure in `/admin` → Channels."
-        )
-        embed = discord.Embed(
-            title="📣 Post Announcement",
-            description=desc + "\n\nOptionally override the channel below, then click **Write Announcement**.",
-            colour=GOLD,
-        )
-        await interaction.response.send_message(embed=embed, view=AnnouncementChannelView(default_id), ephemeral=True)
-
-
-# ── Header ────────────────────────────────────────────────────────────────────
-
-def _header_view(logo_url: str | None = None) -> discord.ui.LayoutView:
-    view = discord.ui.LayoutView(timeout=None)
-    children = [
-        discord.ui.TextDisplay(
-            "# GGs Clan Management\n"
-            "Use the panels below to manage clan events, competitions, polls, and announcements. "
-            "All actions are mod-only."
-        ),
-    ]
-    if logo_url:
-        section = discord.ui.Section(children[0], accessory=discord.ui.Thumbnail(media=logo_url))
-        container = discord.ui.Container(section, accent_colour=GOLD)
-    else:
-        container = discord.ui.Container(*children, accent_colour=GOLD)
-    view.add_item(container)
-    return view
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
-_PANEL_KEYS    = ["header", "events", "comp", "polls", "announce"]
-_PANEL_DB_COLS = {
-    "header":   "panel_header_message_id",
-    "events":   "panel_events_message_id",
-    "comp":     "panel_comp_message_id",
-    "polls":    "panel_polls_message_id",
-    "announce": "panel_announce_message_id",
-}
-
-
 class Panel(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        bot.add_view(StaticEventsPanel())
-        bot.add_view(StaticCompPanel())
-        bot.add_view(StaticPollPanel())
-        bot.add_view(StaticAnnouncePanel())
+        bot.add_view(ClanManagementPanel())
 
     async def post_panels(self, channel: discord.TextChannel) -> None:
         db = self.bot.db
         async with db.execute(
-            f"SELECT {', '.join(_PANEL_DB_COLS.values())} FROM guild_config WHERE guild_id = ?",
+            "SELECT panel_header_message_id FROM guild_config WHERE guild_id = ?",
             (channel.guild.id,),
         ) as cur:
             row = await cur.fetchone()
 
-        # Delete old panel messages
-        for msg_id in (row or []):
-            if msg_id:
-                try:
-                    await (await channel.fetch_message(msg_id)).delete()
-                except (discord.NotFound, discord.HTTPException):
-                    pass
+        if row and row[0]:
+            try:
+                await (await channel.fetch_message(row[0])).delete()
+            except (discord.NotFound, discord.HTTPException):
+                pass
 
-        new_ids: dict[str, int] = {}
-
-        # Header — attach logo if available
         if LOGO_PATH.exists():
-            file    = discord.File(str(LOGO_PATH), filename="clan_logo.png")
-            view    = _header_view(logo_url="attachment://clan_logo.png")
-            msg     = await channel.send(view=view, file=file)
+            try:
+                file = discord.File(str(LOGO_PATH), filename="clan_logo.png")
+                view = ClanManagementPanel(logo_url="attachment://clan_logo.png")
+                msg  = await channel.send(view=view, file=file)
+            except discord.Forbidden:
+                msg = await channel.send(view=ClanManagementPanel())
         else:
-            msg = await channel.send(view=_header_view())
-        new_ids["header"] = msg.id
+            msg = await channel.send(view=ClanManagementPanel())
 
-        # Panels
-        for key, view in [
-            ("events",   StaticEventsPanel()),
-            ("comp",     StaticCompPanel()),
-            ("polls",    StaticPollPanel()),
-            ("announce", StaticAnnouncePanel()),
-        ]:
-            msg = await channel.send(view=view)
-            new_ids[key] = msg.id
-
-        cols        = ", ".join(_PANEL_DB_COLS.values())
-        placeholders = ", ".join("?" for _ in _PANEL_DB_COLS)
-        on_conflict  = ", ".join(f"{c} = excluded.{c}" for c in _PANEL_DB_COLS.values())
         await db.execute(
-            f"""
-            INSERT INTO guild_config (guild_id, panel_channel_id, {cols})
-            VALUES (?, ?, {placeholders})
+            """
+            INSERT INTO guild_config (guild_id, panel_channel_id, panel_header_message_id)
+            VALUES (?, ?, ?)
             ON CONFLICT(guild_id) DO UPDATE SET
-                panel_channel_id = excluded.panel_channel_id,
-                {on_conflict}
+                panel_channel_id        = excluded.panel_channel_id,
+                panel_header_message_id = excluded.panel_header_message_id
             """,
-            (channel.guild.id, channel.id, *[new_ids[k] for k in _PANEL_KEYS]),
+            (channel.guild.id, channel.id, msg.id),
         )
         await db.commit()
 
