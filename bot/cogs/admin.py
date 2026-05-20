@@ -96,6 +96,32 @@ class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
         await interaction.response.send_message(embed=success("Integrations updated."), ephemeral=True)
 
 
+class PostPanelModal(discord.ui.Modal, title="Post Control Panel"):
+    channel_id = discord.ui.TextInput(
+        label="Channel ID",
+        placeholder="Right-click the channel → Copy ID",
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            channel = interaction.guild.get_channel(int(self.channel_id.value.strip()))
+        except ValueError:
+            channel = None
+
+        if not channel or not isinstance(channel, discord.TextChannel):
+            await interaction.response.send_message(
+                embed=error("Channel not found. Make sure you copied the Channel ID (not the name)."),
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        await interaction.client.get_cog("Panel").post_panels(channel)
+        await interaction.followup.send(
+            embed=success(f"Control panel posted to {channel.mention}."), ephemeral=True
+        )
+
+
 class AdminPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
@@ -112,7 +138,11 @@ class AdminPanel(discord.ui.View):
     async def integrations(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_modal(AdminIntegrationsModal())
 
-    @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋")
+    @discord.ui.button(label="Post Control Panel", style=discord.ButtonStyle.success, emoji="📌")
+    async def post_panel(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(PostPanelModal())
+
+    @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋", row=1)
     async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):
         async with interaction.client.db.execute(
             "SELECT * FROM guild_config WHERE guild_id = ?", (interaction.guild_id,)

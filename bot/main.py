@@ -20,6 +20,7 @@ COGS = [
     "bot.cogs.events",
     "bot.cogs.competitions",
     "bot.cogs.polls",
+    "bot.cogs.panel",
 ]
 
 
