@@ -61,6 +61,20 @@ class AdminChannelView(discord.ui.View):
             embed=success(f"Reminders → {channel.mention}"), ephemeral=True
         )
 
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📣 Announcements channel (default for announcements)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=3,
+    )
+    async def announcements_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"announcements_channel_id": channel.id})
+        await interaction.response.send_message(
+            embed=success(f"Announcements → {channel.mention}"), ephemeral=True
+        )
+
 
 # ── Role configuration ────────────────────────────────────────────────────────
 

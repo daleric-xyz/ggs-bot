@@ -12,6 +12,15 @@ from bot.utils.wiki import sprite
 from bot.utils.embeds import GOLD
 
 
+PANEL_ICONS = {
+    "header":       "Clan_vexillum.png",
+    "events":       "Papyrus.png",
+    "competitions": "Rune_2h_sword.png",
+    "polls":        "Poll_booth.png",
+    "announce":     "Bullhorn.png",
+}
+
+
 def _links_text(pairs: list[tuple[str, str]]) -> str:
     return "  |  ".join(f"[{label}]({url})" for label, url in pairs if url)
 
@@ -124,6 +133,30 @@ def results_container(
 
 
 # ── Events board (30-day schedule) ────────────────────────────────────────────
+
+def announcement_container(
+    title: str,
+    body: str,
+    author: discord.Member,
+) -> discord.ui.LayoutView:
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(
+        discord.ui.Section(
+            discord.ui.TextDisplay(f"## 📣 {title}"),
+            accessory=discord.ui.Thumbnail(media=sprite(PANEL_ICONS["announce"])),
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(body),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(
+            f"-# Posted by {author.display_name} • "
+            f"{discord.utils.format_dt(discord.utils.utcnow(), 'F')}"
+        ),
+        accent_colour=GOLD,
+    )
+    view.add_item(container)
+    return view
+
 
 def events_board_container(events: list[discord.ScheduledEvent]) -> discord.ui.LayoutView:
     from datetime import timezone, timedelta
