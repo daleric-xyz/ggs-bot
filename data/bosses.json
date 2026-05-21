@@ -1,71 +1,5 @@
 [
   {
-    "name": "Chambers of Xeric",
-    "wom_metric": "chambers_of_xeric",
-    "wiki_image": "Chambers_of_Xeric_logo.png",
-    "colour": 6957610
-  },
-  {
-    "name": "Chambers of Xeric: CM",
-    "wom_metric": "chambers_of_xeric_challenge_mode",
-    "wiki_image": "Chambers_of_Xeric_logo.png",
-    "colour": 9195058
-  },
-  {
-    "name": "Theatre of Blood",
-    "wom_metric": "theatre_of_blood",
-    "wiki_image": "Theatre_of_Blood_logo.png",
-    "colour": 9109504
-  },
-  {
-    "name": "Theatre of Blood: HM",
-    "wom_metric": "theatre_of_blood_hard_mode",
-    "wiki_image": "Theatre_of_Blood_logo.png",
-    "colour": 11284512
-  },
-  {
-    "name": "Tombs of Amascut",
-    "wom_metric": "tombs_of_amascut",
-    "wiki_image": "Tombs_of_Amascut_logo.png",
-    "colour": 12951592
-  },
-  {
-    "name": "Tombs of Amascut: Expert",
-    "wom_metric": "tombs_of_amascut_expert",
-    "wiki_image": "Tombs_of_Amascut_logo.png",
-    "colour": 15056968
-  },
-  {
-    "name": "Commander Zilyana",
-    "wom_metric": "commander_zilyana",
-    "wiki_image": "Commander_Zilyana.png",
-    "colour": 2007027
-  },
-  {
-    "name": "General Graardor",
-    "wom_metric": "general_graardor",
-    "wiki_image": "General_Graardor.png",
-    "colour": 4876097
-  },
-  {
-    "name": "K'ril Tsutsaroth",
-    "wom_metric": "kril_tsutsaroth",
-    "wiki_image": "K%27ril_Tsutsaroth.png",
-    "colour": 9109504
-  },
-  {
-    "name": "Kree'arra",
-    "wom_metric": "kreearra",
-    "wiki_image": "Kree%27arra.png",
-    "colour": 8900331
-  },
-  {
-    "name": "Nex",
-    "wom_metric": "nex",
-    "wiki_image": "Nex.png",
-    "colour": 5913210
-  },
-  {
     "name": "Abyssal Sire",
     "wom_metric": "abyssal_sire",
     "wiki_image": "Abyssal_Sire.png",
@@ -78,28 +12,34 @@
     "colour": 3051602
   },
   {
-    "name": "Cerberus",
-    "wom_metric": "cerberus",
-    "wiki_image": "Cerberus.png",
-    "colour": 7086080
+    "name": "Amoxliatl",
+    "wom_metric": "amoxliatl",
+    "wiki_image": "Amoxliatl.png",
+    "colour": 6148588
   },
   {
-    "name": "Grotesque Guardians",
-    "wom_metric": "grotesque_guardians",
-    "wiki_image": "Dusk.png",
-    "colour": 6908265
+    "name": "Araxxor",
+    "wom_metric": "araxxor",
+    "wiki_image": "Araxxor.png",
+    "colour": 2960685
   },
   {
-    "name": "Kraken",
-    "wom_metric": "kraken",
-    "wiki_image": "Kraken.png",
-    "colour": 2005396
+    "name": "Artio",
+    "wom_metric": "artio",
+    "wiki_image": "Artio.png",
+    "colour": 5921370
   },
   {
-    "name": "Thermonuclear Smoke Devil",
-    "wom_metric": "thermonuclear_smoke_devil",
-    "wiki_image": "Thermonuclear_Smoke_Devil.png",
-    "colour": 8421504
+    "name": "Barrows",
+    "wom_metric": "barrows_chests",
+    "wiki_image": "Barrows_logo.png",
+    "colour": 2263842
+  },
+  {
+    "name": "Bryophyta",
+    "wom_metric": "bryophyta",
+    "wiki_image": "Bryophyta.png",
+    "colour": 2263842
   },
   {
     "name": "Callisto",
@@ -114,6 +54,24 @@
     "colour": 7028240
   },
   {
+    "name": "Cerberus",
+    "wom_metric": "cerberus",
+    "wiki_image": "Cerberus.png",
+    "colour": 7086080
+  },
+  {
+    "name": "Chambers of Xeric",
+    "wom_metric": "chambers_of_xeric",
+    "wiki_image": "Chambers_of_Xeric_logo.png",
+    "colour": 6957610
+  },
+  {
+    "name": "Chambers of Xeric: CM",
+    "wom_metric": "chambers_of_xeric_challenge_mode",
+    "wiki_image": "Chambers_of_Xeric_logo.png",
+    "colour": 9195058
+  },
+  {
     "name": "Chaos Elemental",
     "wom_metric": "chaos_elemental",
     "wiki_image": "Chaos_Elemental.png",
@@ -126,40 +84,22 @@
     "colour": 8388736
   },
   {
+    "name": "Commander Zilyana",
+    "wom_metric": "commander_zilyana",
+    "wiki_image": "Commander_Zilyana.png",
+    "colour": 2007027
+  },
+  {
+    "name": "Corporeal Beast",
+    "wom_metric": "corporeal_beast",
+    "wiki_image": "Corporeal_Beast.png",
+    "colour": 7372944
+  },
+  {
     "name": "Crazy Archaeologist",
     "wom_metric": "crazy_archaeologist",
     "wiki_image": "Crazy_Archaeologist.png",
     "colour": 14329120
-  },
-  {
-    "name": "Scorpia",
-    "wom_metric": "scorpia",
-    "wiki_image": "Scorpia.png",
-    "colour": 14329120
-  },
-  {
-    "name": "Spindel",
-    "wom_metric": "spindel",
-    "wiki_image": "Spindel.png",
-    "colour": 7012416
-  },
-  {
-    "name": "Venenatis",
-    "wom_metric": "venenatis",
-    "wiki_image": "Venenatis.png",
-    "colour": 8388736
-  },
-  {
-    "name": "Vet'ion",
-    "wom_metric": "vetion",
-    "wiki_image": "Vet%27ion.png",
-    "colour": 2960685
-  },
-  {
-    "name": "Artio",
-    "wom_metric": "artio",
-    "wiki_image": "Artio.png",
-    "colour": 5921370
   },
   {
     "name": "Dagannoth Prime",
@@ -180,70 +120,28 @@
     "colour": 16728320
   },
   {
-    "name": "Tempoross",
-    "wom_metric": "tempoross",
-    "wiki_image": "Tempoross.png",
-    "colour": 2005396
-  },
-  {
-    "name": "Wintertodt",
-    "wom_metric": "wintertodt",
-    "wiki_image": "Wintertodt.png",
-    "colour": 11393254
-  },
-  {
-    "name": "Zalcano",
-    "wom_metric": "zalcano",
-    "wiki_image": "Zalcano.png",
-    "colour": 7372944
-  },
-  {
-    "name": "The Gauntlet",
-    "wom_metric": "the_gauntlet",
-    "wiki_image": "The_Gauntlet_logo.png",
-    "colour": 10181046
-  },
-  {
-    "name": "The Corrupted Gauntlet",
-    "wom_metric": "the_corrupted_gauntlet",
-    "wiki_image": "The_Corrupted_Gauntlet_logo.png",
-    "colour": 9109504
-  },
-  {
-    "name": "TzTok-Jad",
-    "wom_metric": "tztok_jad",
-    "wiki_image": "TzTok-Jad.png",
-    "colour": 16728320
-  },
-  {
-    "name": "TzKal-Zuk",
-    "wom_metric": "tzkal_zuk",
-    "wiki_image": "TzKal-Zuk.png",
-    "colour": 16729088
-  },
-  {
-    "name": "Barrows",
-    "wom_metric": "barrows_chests",
-    "wiki_image": "Barrows_logo.png",
-    "colour": 2263842
-  },
-  {
-    "name": "Bryophyta",
-    "wom_metric": "bryophyta",
-    "wiki_image": "Bryophyta.png",
-    "colour": 2263842
-  },
-  {
-    "name": "Corporeal Beast",
-    "wom_metric": "corporeal_beast",
-    "wiki_image": "Corporeal_Beast.png",
-    "colour": 7372944
-  },
-  {
     "name": "Deranged Archaeologist",
     "wom_metric": "deranged_archaeologist",
     "wiki_image": "Deranged_Archaeologist.png",
     "colour": 12092427
+  },
+  {
+    "name": "Doom of Mokhaiotl",
+    "wom_metric": "doom_of_mokhaiotl",
+    "wiki_image": "Doom_of_Mokhaiotl.png",
+    "colour": 8388736
+  },
+  {
+    "name": "Duke Sucellus",
+    "wom_metric": "duke_sucellus",
+    "wiki_image": "Duke_Sucellus.png",
+    "colour": 4915330
+  },
+  {
+    "name": "General Graardor",
+    "wom_metric": "general_graardor",
+    "wiki_image": "General_Graardor.png",
+    "colour": 4876097
   },
   {
     "name": "Giant Mole",
@@ -252,10 +150,28 @@
     "colour": 9057555
   },
   {
+    "name": "Grotesque Guardians",
+    "wom_metric": "grotesque_guardians",
+    "wiki_image": "Dusk.png",
+    "colour": 6908265
+  },
+  {
     "name": "Hespori",
     "wom_metric": "hespori",
     "wiki_image": "Hespori.png",
     "colour": 2263842
+  },
+  {
+    "name": "Hueycoatl",
+    "wom_metric": "hueycoatl",
+    "wiki_image": "The_Hueycoatl.png",
+    "colour": 2263842
+  },
+  {
+    "name": "K'ril Tsutsaroth",
+    "wom_metric": "kril_tsutsaroth",
+    "wiki_image": "K%27ril_Tsutsaroth.png",
+    "colour": 9109504
   },
   {
     "name": "Kalphite Queen",
@@ -270,6 +186,18 @@
     "colour": 2829099
   },
   {
+    "name": "Kraken",
+    "wom_metric": "kraken",
+    "wiki_image": "Kraken.png",
+    "colour": 2005396
+  },
+  {
+    "name": "Kree'arra",
+    "wom_metric": "kreearra",
+    "wiki_image": "Kree%27arra.png",
+    "colour": 8900331
+  },
+  {
     "name": "Lunar Chests",
     "wom_metric": "lunar_chests",
     "wiki_image": "Lunar_chest.png",
@@ -282,16 +210,40 @@
     "colour": 12951592
   },
   {
+    "name": "Nex",
+    "wom_metric": "nex",
+    "wiki_image": "Nex.png",
+    "colour": 5913210
+  },
+  {
     "name": "Obor",
     "wom_metric": "obor",
     "wiki_image": "Obor.png",
     "colour": 9057555
   },
   {
+    "name": "Phantom Muspah",
+    "wom_metric": "phantom_muspah",
+    "wiki_image": "Phantom_Muspah_(ranged).png",
+    "colour": 7340032
+  },
+  {
+    "name": "Phosani's Nightmare",
+    "wom_metric": "phosanis_nightmare",
+    "wiki_image": "Phosani%27s_Nightmare.png",
+    "colour": 2883648
+  },
+  {
     "name": "Sarachnis",
     "wom_metric": "sarachnis",
     "wiki_image": "Sarachnis.png",
     "colour": 12583968
+  },
+  {
+    "name": "Scorpia",
+    "wom_metric": "scorpia",
+    "wiki_image": "Scorpia.png",
+    "colour": 14329120
   },
   {
     "name": "Scurrius",
@@ -306,40 +258,34 @@
     "colour": 11141120
   },
   {
-    "name": "Vorkath",
-    "wom_metric": "vorkath",
-    "wiki_image": "Vorkath.png",
-    "colour": 3825530
+    "name": "Sol Heredit",
+    "wom_metric": "sol_heredit",
+    "wiki_image": "Sol_Heredit.png",
+    "colour": 12951592
   },
   {
-    "name": "Zulrah",
-    "wom_metric": "zulrah",
-    "wiki_image": "Zulrah.png",
-    "colour": 2977325
+    "name": "Spindel",
+    "wom_metric": "spindel",
+    "wiki_image": "Spindel.png",
+    "colour": 7012416
   },
   {
-    "name": "The Nightmare",
-    "wom_metric": "nightmare",
-    "wiki_image": "The_Nightmare.png",
-    "colour": 4915330
+    "name": "Tempoross",
+    "wom_metric": "tempoross",
+    "wiki_image": "Tempoross.png",
+    "colour": 2005396
   },
   {
-    "name": "Phosani's Nightmare",
-    "wom_metric": "phosanis_nightmare",
-    "wiki_image": "Phosani%27s_Nightmare.png",
-    "colour": 2883648
+    "name": "The Corrupted Gauntlet",
+    "wom_metric": "the_corrupted_gauntlet",
+    "wiki_image": "The_Corrupted_Gauntlet_logo.png",
+    "colour": 9109504
   },
   {
-    "name": "Amoxliatl",
-    "wom_metric": "amoxliatl",
-    "wiki_image": "Amoxliatl.png",
-    "colour": 6148588
-  },
-  {
-    "name": "Araxxor",
-    "wom_metric": "araxxor",
-    "wiki_image": "Araxxor.png",
-    "colour": 2960685
+    "name": "The Gauntlet",
+    "wom_metric": "the_gauntlet",
+    "wiki_image": "The_Gauntlet_logo.png",
+    "colour": 10181046
   },
   {
     "name": "The Hueycoatl",
@@ -348,22 +294,16 @@
     "colour": 3051602
   },
   {
-    "name": "Sol Heredit",
-    "wom_metric": "sol_heredit",
-    "wiki_image": "Sol_Heredit.png",
-    "colour": 12951592
-  },
-  {
-    "name": "Duke Sucellus",
-    "wom_metric": "duke_sucellus",
-    "wiki_image": "Duke_Sucellus.png",
-    "colour": 4915330
-  },
-  {
     "name": "The Leviathan",
     "wom_metric": "the_leviathan",
     "wiki_image": "The_Leviathan.png",
     "colour": 2005396
+  },
+  {
+    "name": "The Nightmare",
+    "wom_metric": "nightmare",
+    "wiki_image": "The_Nightmare.png",
+    "colour": 4915330
   },
   {
     "name": "The Whisperer",
@@ -372,9 +312,93 @@
     "colour": 6950109
   },
   {
+    "name": "Theatre of Blood",
+    "wom_metric": "theatre_of_blood",
+    "wiki_image": "Theatre_of_Blood_logo.png",
+    "colour": 9109504
+  },
+  {
+    "name": "Theatre of Blood: HM",
+    "wom_metric": "theatre_of_blood_hard_mode",
+    "wiki_image": "Theatre_of_Blood_logo.png",
+    "colour": 11284512
+  },
+  {
+    "name": "Thermonuclear Smoke Devil",
+    "wom_metric": "thermonuclear_smoke_devil",
+    "wiki_image": "Thermonuclear_Smoke_Devil.png",
+    "colour": 8421504
+  },
+  {
+    "name": "Tombs of Amascut",
+    "wom_metric": "tombs_of_amascut",
+    "wiki_image": "Tombs_of_Amascut_logo.png",
+    "colour": 12951592
+  },
+  {
+    "name": "Tombs of Amascut: Expert",
+    "wom_metric": "tombs_of_amascut_expert",
+    "wiki_image": "Tombs_of_Amascut_logo.png",
+    "colour": 15056968
+  },
+  {
+    "name": "TzKal-Zuk",
+    "wom_metric": "tzkal_zuk",
+    "wiki_image": "TzKal-Zuk.png",
+    "colour": 16729088
+  },
+  {
+    "name": "TzTok-Jad",
+    "wom_metric": "tztok_jad",
+    "wiki_image": "TzTok-Jad.png",
+    "colour": 16728320
+  },
+  {
     "name": "Vardorvis",
     "wom_metric": "vardorvis",
     "wiki_image": "Vardorvis.png",
     "colour": 9109504
+  },
+  {
+    "name": "Venenatis",
+    "wom_metric": "venenatis",
+    "wiki_image": "Venenatis.png",
+    "colour": 8388736
+  },
+  {
+    "name": "Vet'ion",
+    "wom_metric": "vetion",
+    "wiki_image": "Vet%27ion.png",
+    "colour": 2960685
+  },
+  {
+    "name": "Vorkath",
+    "wom_metric": "vorkath",
+    "wiki_image": "Vorkath.png",
+    "colour": 3825530
+  },
+  {
+    "name": "Wintertodt",
+    "wom_metric": "wintertodt",
+    "wiki_image": "Wintertodt.png",
+    "colour": 11393254
+  },
+  {
+    "name": "Yama",
+    "wom_metric": "yama",
+    "wiki_image": "Yama.png",
+    "colour": 13107200
+  },
+  {
+    "name": "Zalcano",
+    "wom_metric": "zalcano",
+    "wiki_image": "Zalcano.png",
+    "colour": 7372944
+  },
+  {
+    "name": "Zulrah",
+    "wom_metric": "zulrah",
+    "wiki_image": "Zulrah.png",
+    "colour": 2977325
   }
 ]
