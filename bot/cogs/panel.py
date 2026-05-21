@@ -73,16 +73,14 @@ class ClanManagementPanel(discord.ui.LayoutView):
             # ── Events ────────────────────────────────────────────────────────
             discord.ui.TextDisplay(
                 "## 📅 Events\n"
-                "Create and manage clan events. "
-                "New events are announced in the events channel and added to the 30-day board.\n"
-                "Use **Competition Event** for structured multi-skill / custom competition posts."
+                "Create and manage clan events — bingo, tile race, XP gathering, and more. "
+                "New events are announced in the events channel and added to the 30-day board."
             ),
             SEP_SM,
             discord.ui.ActionRow(
-                _btn("Create Event",      S.success,   "📅", "static:events:create",      self._on_create),
-                _btn("Competition Event", S.primary,   "🏆", "static:events:create_rich", self._on_create_rich),
-                _btn("Upcoming Events",   S.secondary, "📋", "static:events:upcoming",     self._on_upcoming),
-                _btn("Refresh Board",     S.secondary, "🔄", "static:events:refresh",      self._on_refresh),
+                _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
+                _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
+                _btn("Refresh Board",   S.secondary, "🔄", "static:events:refresh",  self._on_refresh),
             ),
             SEP_LG,
 
@@ -136,11 +134,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
     # ── Event callbacks ───────────────────────────────────────────────────────
 
     async def _on_create(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.events import EventCreateModal
-        await interaction.response.send_modal(EventCreateModal())
-
-    async def _on_create_rich(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         from bot.cogs.events import RichEventModal
         await interaction.response.send_modal(RichEventModal())

@@ -226,10 +226,6 @@ class EventsPanel(discord.ui.View):
 
     @discord.ui.button(label="Create Event", style=discord.ButtonStyle.success, emoji="📅")
     async def create(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(EventCreateModal())
-
-    @discord.ui.button(label="Competition Event", style=discord.ButtonStyle.primary, emoji="🏆")
-    async def create_rich(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_modal(RichEventModal())
 
     @discord.ui.button(label="Upcoming Events", style=discord.ButtonStyle.secondary, emoji="📋")
