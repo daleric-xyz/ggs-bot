@@ -633,26 +633,31 @@ class Competitions(commands.Cog):
         if now.weekday() != 0 or now.hour != 0:
             return
 
-        db = self.bot.db
-        async with db.execute(
-            "SELECT guild_id, botw_enabled, sotw_enabled FROM guild_config"
-        ) as cur:
-            rows = await cur.fetchall()
-
+        db    = self.bot.db
         start = now.replace(minute=0, second=0, microsecond=0)
         end   = start + timedelta(days=7)
 
-        log.info("weekly_scheduler: running for %d guild(s)", len(rows))
-        for guild_id, botw_enabled, sotw_enabled in rows:
+        async with db.execute("SELECT guild_id FROM guild_config") as cur:
+            guild_rows = await cur.fetchall()
+
+        log.info("weekly_scheduler: running for %d guild(s)", len(guild_rows))
+        for (guild_id,) in guild_rows:
             guild = self.bot.get_guild(guild_id)
             if not guild:
                 continue
-            if botw_enabled:
-                item = await _pick_from_pool(db, guild_id, "boss", BOSSES)
-                await _run_competition(self.bot, guild, "botw", item, start, end)
-            if sotw_enabled:
-                item = await _pick_from_pool(db, guild_id, "skill", SKILLS)
-                await _run_competition(self.bot, guild, "sotw", item, start, end)
+
+            # Determine which type to run this week based on what ran last
+            async with db.execute(
+                "SELECT event_type FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') ORDER BY created_at DESC LIMIT 1",
+                (guild_id,),
+            ) as cur:
+                last = await cur.fetchone()
+
+            comp_type = "sotw" if (last and last[0] == "botw") else "botw"
+            items     = SKILLS if comp_type == "sotw" else BOSSES
+            item      = await _pick_from_pool(db, guild_id, "skill" if comp_type == "sotw" else "boss", items)
+            log.info("weekly_scheduler: %s → %s (guild=%s)", comp_type.upper(), item["name"], guild_id)
+            await _run_competition(self.bot, guild, comp_type, item, start, end)
 
     @results_loop.before_loop
     @weekly_scheduler.before_loop
