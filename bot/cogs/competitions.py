@@ -146,6 +146,16 @@ async def _run_competition(
             msg             = await channel.send(view=view)
             announce_msg_id = msg.id
 
+    # Prevent creating a duplicate if an active competition of this type already exists
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    async with db.execute(
+        "SELECT id FROM events WHERE guild_id = ? AND event_type = ? AND end_time > ?",
+        (guild.id, comp_type, now_ts),
+    ) as cur:
+        if await cur.fetchone():
+            log.warning("_run_competition: skipping %s — active competition already exists (guild=%s)", comp_type.upper(), guild.id)
+            return
+
     # Create a Discord Scheduled Event so it appears on the 30-day board
     label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
     noun  = "boss" if comp_type == "botw" else "skill"
@@ -157,16 +167,16 @@ async def _run_competition(
                 f"This week's {noun} is **{item['name']}**. "
                 f"Compete for the most {item['name']} {unit} before the competition ends. "
                 f"Progress is tracked automatically via WOM."
-                + (f"\n\n[Competition Leaderboard]({wom_comp_url})" if wom_comp_url else "")
+                + (f"\n\n{wom_comp_url}" if wom_comp_url else "")
             ),
             start_time=start,
             end_time=end,
             entity_type=discord.EntityType.external,
-            entity_metadata=discord.EntityMetadata(location="Wise Old Man"),
+            location="Wise Old Man",
             privacy_level=discord.PrivacyLevel.guild_only,
         )
         discord_event_id = disc_event.id
-        log.info("Discord event created for %s: %s", comp_type.upper(), disc_event.id)
+        log.info("Discord event created for %s (id=%s)", comp_type.upper(), disc_event.id)
     except Exception as e:
         log.warning("Failed to create Discord event for %s: %s", item["name"], e)
 

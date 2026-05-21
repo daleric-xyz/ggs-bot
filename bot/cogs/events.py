@@ -81,7 +81,7 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
             start_time=start,
             end_time=end,
             entity_type=discord.EntityType.external,
-            entity_metadata=discord.EntityMetadata(location=location),
+            location=location,
             privacy_level=discord.PrivacyLevel.guild_only,
         )
 
@@ -185,7 +185,7 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
             start_time=start,
             end_time=end,
             entity_type=discord.EntityType.external,
-            entity_metadata=discord.EntityMetadata(location="Online / Discord"),
+            location="Online / Discord",
             privacy_level=discord.PrivacyLevel.guild_only,
         )
 
@@ -351,21 +351,23 @@ class Events(commands.Cog):
         now = int(datetime.now(timezone.utc).timestamp())
         db  = self.bot.db
 
+        # lower/upper bounds prevent all three reminders firing simultaneously
+        # when an event starts very soon (e.g. created with start = now+5min)
         thresholds = [
-            ("reminder_10m_sent", 10 * 60,    10),
-            ("reminder_1h_sent",  60 * 60,    60),
-            ("reminder_24h_sent", 24 * 3600, 1440),
+            ("reminder_10m_sent", 10 * 60,   0,        10),      # 0 – 10 min before
+            ("reminder_1h_sent",  60 * 60,   10 * 60,  60),      # 10 min – 1 h before
+            ("reminder_24h_sent", 24 * 3600, 60 * 60,  1440),    # 1 h – 24 h before
         ]
 
-        for col, window, minutes in thresholds:
+        for col, upper, lower, minutes in thresholds:
             async with db.execute(
                 f"""
                 SELECT e.id, e.title, e.start_time, g.reminders_channel_id
                 FROM events e
                 LEFT JOIN guild_config g ON g.guild_id = e.guild_id
-                WHERE e.{col} = 0 AND e.start_time BETWEEN ? AND ?
+                WHERE e.{col} = 0 AND e.start_time > ? AND e.start_time <= ?
                 """,
-                (now, now + window),
+                (now + lower, now + upper),
             ) as cur:
                 rows = await cur.fetchall()
 
