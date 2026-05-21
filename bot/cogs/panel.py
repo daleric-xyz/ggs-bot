@@ -88,8 +88,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
             discord.ui.TextDisplay(
                 "## 🏆 Competitions\n"
                 "Manage Boss of the Week and Skill of the Week.\n"
-                "**Auto** picks the least-recently-used from the rotation pool. "
-                "**Pick** lets you choose manually. Both require confirmation before posting."
+                "**Pick** lets you choose the boss or skill manually — a confirmation step lets you set custom dates before posting. "
+                "The weekly rotation runs automatically every Monday."
             ),
             SEP_SM,
             discord.ui.ActionRow(

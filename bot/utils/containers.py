@@ -41,16 +41,15 @@ def competition_container(
     noun    = "boss" if comp_type == "botw" else "skill"
     unit    = "kills" if comp_type == "botw" else "XP"
     colour  = item.get("colour", GOLD)
+    now     = datetime.now(timezone.utc)
+    heading = f"## {icon} {label} {'has started!' if start <= now else 'is coming up!'}\n### This week's {noun} is **{item['name']}**"
 
     view = discord.ui.LayoutView(timeout=None)
 
     container = discord.ui.Container(
         # Header with thumbnail
         discord.ui.Section(
-            discord.ui.TextDisplay(
-                f"## {icon} {label} has started!\n"
-                f"### This week's {noun} is **{item['name']}**"
-            ),
+            discord.ui.TextDisplay(heading),
             accessory=discord.ui.Thumbnail(media=sprite(item["wiki_image"])),
         ),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),

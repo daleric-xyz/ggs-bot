@@ -137,23 +137,27 @@ async def _run_competition(
     ) as cur:
         cfg = await cur.fetchone()
 
+    announce_msg_id = None
     if cfg and cfg[0]:
         channel = guild.get_channel(cfg[0])
         if channel:
-            await channel.send(view=view)
+            msg             = await channel.send(view=view)
+            announce_msg_id = msg.id
 
-    await db.execute(
+    async with db.execute(
         """
-        INSERT INTO events (guild_id, wom_competition_id, title, event_type, boss_or_skill, start_time, end_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO events (guild_id, wom_competition_id, title, event_type, boss_or_skill, start_time, end_time, announcement_message_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             guild.id, wom_id,
             f"{item['name']} {'BotW' if comp_type == 'botw' else 'SotW'}",
             comp_type, item["name"],
             int(start.timestamp()), int(end.timestamp()),
+            announce_msg_id,
         ),
-    )
+    ) as cur:
+        pass
     await db.commit()
     await _mark_used(db, guild.id, "boss" if comp_type == "botw" else "skill", item["name"])
     log.info("%s started: %s — %s to %s (guild=%s)", comp_type.upper(), item["name"], start, end, guild.id)
@@ -602,10 +606,55 @@ class Competitions(commands.Cog):
 
     @tasks.loop(minutes=30)
     async def results_loop(self):
-        """Auto-post results for any BotW/SotW competition that has ended."""
+        """Flip 'coming up' announcements to 'has started', and post results when competitions end."""
         now = int(datetime.now(timezone.utc).timestamp())
         db  = self.bot.db
 
+        # Flip announcement from "coming up" to "has started"
+        async with db.execute(
+            """
+            SELECT e.id, e.guild_id, e.event_type, e.boss_or_skill, e.wom_competition_id,
+                   e.start_time, e.end_time, e.announcement_message_id,
+                   g.events_channel_id
+            FROM events e
+            LEFT JOIN guild_config g ON g.guild_id = e.guild_id
+            WHERE e.event_type IN ('botw', 'sotw')
+              AND e.start_time  <= ?
+              AND e.start_notified = 0
+              AND e.announcement_message_id IS NOT NULL
+            """,
+            (now,),
+        ) as cur:
+            start_rows = await cur.fetchall()
+
+        for event_id, guild_id, comp_type, item_name, wom_id, start_ts, end_ts, msg_id, ch_id in start_rows:
+            guild = self.bot.get_guild(guild_id)
+            if not guild or not ch_id:
+                continue
+            channel = guild.get_channel(ch_id)
+            if not channel:
+                continue
+            wom    = getattr(self.bot, "wom", None)
+            temple = getattr(self.bot, "temple", None)
+            item   = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
+            start  = datetime.fromtimestamp(start_ts, tz=timezone.utc)
+            end    = datetime.fromtimestamp(end_ts, tz=timezone.utc)
+            view   = competition_container(
+                comp_type, item, start, end,
+                wom_comp_url=wom.competition_url(wom_id) if (wom and wom_id) else None,
+                wom_group_url=wom.group_url() if wom else None,
+                temple_url=temple.group_url() if temple else None,
+            )
+            try:
+                msg = await channel.fetch_message(msg_id)
+                await msg.edit(view=view)
+                log.info("Flipped competition announcement to 'has started': %s (event %s)", item_name, event_id)
+            except Exception as e:
+                log.error("results_loop: failed to flip start announcement for event %s: %s", event_id, e)
+            await db.execute("UPDATE events SET start_notified = 1 WHERE id = ?", (event_id,))
+            await db.commit()
+
+        # Post results when competitions end
         async with db.execute(
             """
             SELECT e.id, e.guild_id, e.event_type, e.boss_or_skill, e.wom_competition_id

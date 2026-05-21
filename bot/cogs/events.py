@@ -312,15 +312,14 @@ class Events(commands.Cog):
         if not channel:
             return
 
-        events    = list(await guild.fetch_scheduled_events())
-        board     = events_board_container(events)
+        events = list(await guild.fetch_scheduled_events())
+        board  = events_board_container(events)
 
+        # Delete old message so the board always floats to the bottom
         if message_id:
             try:
-                msg = await channel.fetch_message(message_id)
-                await msg.edit(view=board)
-                return
-            except discord.NotFound:
+                await (await channel.fetch_message(message_id)).delete()
+            except (discord.NotFound, discord.HTTPException):
                 pass
 
         msg = await channel.send(view=board)

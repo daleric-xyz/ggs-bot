@@ -85,11 +85,12 @@ class WOMClient:
             r.raise_for_status()
             return await r.json()
 
-    async def delete_competition(self, competition_id: int) -> None:
-        if not self.verification_code:
-            raise ValueError("WOM group verification code required to delete competitions.")
+    async def delete_competition(self, competition_id: int, competition_code: str | None = None) -> None:
+        if not self.verification_code and not competition_code:
+            raise ValueError("WOM verification code required to delete competitions.")
         s = await self._session_()
-        payload = {"groupVerificationCode": self.verification_code}
+        # WOM accepts either the competition's own verificationCode or the group's
+        payload = {"verificationCode": competition_code or self.verification_code}
         async with s.delete(f"{BASE}/competitions/{competition_id}", json=payload) as r:
             r.raise_for_status()
 
