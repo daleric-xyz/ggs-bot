@@ -198,6 +198,10 @@ async def _run_competition(
     await _mark_used(db, guild.id, "boss" if comp_type == "botw" else "skill", item["name"])
     log.info("%s started: %s — %s to %s (guild=%s)", comp_type.upper(), item["name"], start, end, guild.id)
 
+    events_cog = bot.get_cog("Events")
+    if events_cog:
+        await events_cog.refresh_board(guild)
+
 
 # ── Confirmation flow ──────────────────────────────────────────────────────────
 
