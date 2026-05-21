@@ -408,9 +408,9 @@ class WOMCompActionView(discord.ui.View):
 
     @discord.ui.button(label="Delete Competition", style=discord.ButtonStyle.danger, emoji="🗑️")
     async def delete_comp(self, interaction: discord.Interaction, _: discord.ui.Button):
-        if not self.wom.api_key:
+        if not self.wom.verification_code:
             await interaction.response.send_message(
-                embed=error("WOM verification code not set — add `WOM_API_KEY` to your `.env`."),
+                embed=error("WOM verification code not set — add `WOM_VERIFICATION_CODE` to your `.env`."),
                 ephemeral=True,
             )
             return

@@ -11,7 +11,7 @@ class Config:
     database_path: str = "data/ggs.db"
     test_guild_id: int | None = None
     wom_group_id: int = 0
-    wom_api_key: str = ""
+    wom_verification_code: str = ""
     temple_group_id: int = 0
 
 
@@ -22,6 +22,6 @@ def load_config() -> Config:
         database_path=os.getenv("DATABASE_PATH", "data/ggs.db"),
         test_guild_id=int(raw_guild) if raw_guild.strip() else None,
         wom_group_id=int(os.getenv("WOM_GROUP_ID", "0")),
-        wom_api_key=os.getenv("WOM_API_KEY", ""),
+        wom_verification_code=os.getenv("WOM_VERIFICATION_CODE", ""),
         temple_group_id=int(os.getenv("TEMPLE_GROUP_ID", "0")),
     )

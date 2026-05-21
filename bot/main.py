@@ -47,7 +47,7 @@ class GGSBot(commands.Bot):
         self.db = await connect(self.config.database_path)
 
         if self.config.wom_group_id:
-            self.wom = WOMClient(self.config.wom_group_id, self.config.wom_api_key)
+            self.wom = WOMClient(self.config.wom_group_id, self.config.wom_verification_code)
         if self.config.temple_group_id:
             self.temple = TempleClient(self.config.temple_group_id)
 

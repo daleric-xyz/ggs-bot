@@ -1,4 +1,4 @@
-"""WiseOldMan API v2 client. Read endpoints need no key; write endpoints use the group verification code."""
+"""WiseOldMan API v2 client. Read endpoints need no auth; write endpoints use the group verification code."""
 import aiohttp
 from datetime import datetime
 
@@ -6,9 +6,9 @@ BASE = "https://api.wiseoldman.net/v2"
 
 
 class WOMClient:
-    def __init__(self, group_id: int, api_key: str = ""):
-        self.group_id = group_id
-        self.api_key  = api_key
+    def __init__(self, group_id: int, verification_code: str = ""):
+        self.group_id          = group_id
+        self.verification_code = verification_code
         self._session: aiohttp.ClientSession | None = None
 
     async def _session_(self) -> aiohttp.ClientSession:
@@ -70,7 +70,7 @@ class WOMClient:
         starts_at: datetime,
         ends_at: datetime,
     ) -> dict:
-        if not self.api_key:
+        if not self.verification_code:
             raise ValueError("WOM group verification code required to create competitions.")
         s = await self._session_()
         payload = {
@@ -79,17 +79,17 @@ class WOMClient:
             "startsAt":              starts_at.isoformat(),
             "endsAt":                ends_at.isoformat(),
             "groupId":               self.group_id,
-            "groupVerificationCode": self.api_key,
+            "groupVerificationCode": self.verification_code,
         }
         async with s.post(f"{BASE}/competitions", json=payload) as r:
             r.raise_for_status()
             return await r.json()
 
     async def delete_competition(self, competition_id: int) -> None:
-        if not self.api_key:
+        if not self.verification_code:
             raise ValueError("WOM group verification code required to delete competitions.")
         s = await self._session_()
-        payload = {"groupVerificationCode": self.api_key}
+        payload = {"groupVerificationCode": self.verification_code}
         async with s.delete(f"{BASE}/competitions/{competition_id}", json=payload) as r:
             r.raise_for_status()
 
