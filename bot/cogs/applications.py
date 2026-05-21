@@ -15,6 +15,7 @@ log = logging.getLogger("ggs-bot")
 
 LOGO_PATH        = Path("assets/clan_logo.png")
 APPLICATION_NAME = "GGs Clan Application"
+REVIEW_PING_ROLES = (1252196010718138429, 1225120722968383608)
 
 QUESTIONS = [
     "What is your Runescape username?",
@@ -178,9 +179,10 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
         if cfg and cfg[0]:
             review_ch = interaction.guild.get_channel(cfg[0])
             if review_ch:
-                embed = _review_embed(interaction.user, answers, now, duration)
-                view  = ApplicationReviewView(app_id)
-                msg   = await review_ch.send(embed=embed, view=view)
+                embed   = _review_embed(interaction.user, answers, now, duration)
+                view    = ApplicationReviewView(app_id)
+                pings   = " ".join(f"<@&{r}>" for r in REVIEW_PING_ROLES)
+                msg     = await review_ch.send(content=pings, embed=embed, view=view)
                 interaction.client.add_view(view, message_id=msg.id)
                 await db.execute("UPDATE applications SET review_message_id = ? WHERE id = ?", (msg.id, app_id))
                 await db.commit()
