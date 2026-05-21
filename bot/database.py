@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS events (
     created_at              INTEGER DEFAULT (unixepoch()),
     reminder_24h_sent       INTEGER DEFAULT 0,
     reminder_1h_sent        INTEGER DEFAULT 0,
-    reminder_10m_sent       INTEGER DEFAULT 0
+    reminder_10m_sent       INTEGER DEFAULT 0,
+    results_posted          INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS polls (
@@ -117,6 +118,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 
 # Applied once to existing databases — silently skipped if the column already exists.
 _MIGRATIONS = [
+    "ALTER TABLE events ADD COLUMN results_posted INTEGER DEFAULT 0",
     "ALTER TABLE guild_config ADD COLUMN applications_channel_id        INTEGER",
     "ALTER TABLE guild_config ADD COLUMN applications_review_channel_id INTEGER",
     "ALTER TABLE guild_config ADD COLUMN non_member_role_id             INTEGER",

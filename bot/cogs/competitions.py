@@ -547,15 +547,55 @@ async def _show_wom_competitions(interaction: discord.Interaction) -> None:
     await interaction.followup.send(embed=embed, view=WOMCompetitionsView(competitions, wom), ephemeral=True)
 
 
+# ── Automated results posting ──────────────────────────────────────────────────
+
+async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
+                        comp_type: str, item_name: str, wom_id: int | None) -> None:
+    """Fetch final standings from WOM and post the results container to the events channel."""
+    db     = bot.db
+    wom    = getattr(bot, "wom", None)
+    temple = getattr(bot, "temple", None)
+
+    item = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
+
+    participants: list = []
+    if wom and wom_id:
+        try:
+            participants = await wom.get_competition_standings(wom_id)
+        except Exception:
+            pass
+
+    wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
+    wom_group_url = wom.group_url() if wom else None
+    temple_url    = temple.group_url() if temple else None
+
+    async with db.execute(
+        "SELECT events_channel_id FROM guild_config WHERE guild_id = ?", (guild.id,)
+    ) as cur:
+        cfg = await cur.fetchone()
+
+    if cfg and cfg[0]:
+        channel = guild.get_channel(cfg[0])
+        if channel:
+            await channel.send(view=results_container(
+                comp_type, item, participants, wom_comp_url, wom_group_url, temple_url
+            ))
+
+    await db.execute("UPDATE events SET results_posted = 1 WHERE id = ?", (event_id,))
+    await db.commit()
+
+
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
 class Competitions(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.weekly_scheduler.start()
+        self.results_loop.start()
 
     def cog_unload(self):
         self.weekly_scheduler.cancel()
+        self.results_loop.cancel()
 
     @app_commands.command(name="competition", description="Open the competition management panel")
     @is_mod()
@@ -576,8 +616,35 @@ class Competitions(commands.Cog):
     async def results_cmd(self, interaction: discord.Interaction):
         await _show_results(interaction)
 
+    @tasks.loop(minutes=30)
+    async def results_loop(self):
+        """Auto-post results for any BotW/SotW competition that has ended."""
+        now = int(datetime.now(timezone.utc).timestamp())
+        db  = self.bot.db
+
+        async with db.execute(
+            """
+            SELECT e.id, e.guild_id, e.event_type, e.boss_or_skill, e.wom_competition_id
+            FROM events e
+            WHERE e.event_type IN ('botw', 'sotw')
+              AND e.end_time  <= ?
+              AND e.results_posted = 0
+            """,
+            (now,),
+        ) as cur:
+            rows = await cur.fetchall()
+
+        for event_id, guild_id, comp_type, item_name, wom_id in rows:
+            guild = self.bot.get_guild(guild_id)
+            if guild:
+                try:
+                    await _post_results(self.bot, guild, event_id, comp_type, item_name, wom_id)
+                except Exception:
+                    pass
+
     @tasks.loop(hours=24)
     async def weekly_scheduler(self):
+        """Auto-start BotW and SotW every Monday at midnight UTC if enabled."""
         now = datetime.now(timezone.utc)
         if now.weekday() != 0 or now.hour != 0:
             return
@@ -602,8 +669,9 @@ class Competitions(commands.Cog):
                 item = await _pick_from_pool(db, guild_id, "skill", SKILLS)
                 await _run_competition(self.bot, guild, "sotw", item, start, end)
 
+    @results_loop.before_loop
     @weekly_scheduler.before_loop
-    async def before_scheduler(self):
+    async def before_loops(self):
         await self.bot.wait_until_ready()
 
 
