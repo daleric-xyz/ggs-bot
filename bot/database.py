@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 # Applied once to existing databases — silently skipped if the column already exists.
 _MIGRATIONS = [
     "ALTER TABLE events ADD COLUMN results_posted INTEGER DEFAULT 0",
+    "UPDATE competition_pool SET excluded = 1 WHERE pool_type = 'boss' AND item_name IN ('Hespori', 'Mimic', 'Skotizo')",
     "ALTER TABLE events ADD COLUMN start_notified INTEGER DEFAULT 0",
     "ALTER TABLE guild_config ADD COLUMN applications_channel_id        INTEGER",
     "ALTER TABLE guild_config ADD COLUMN applications_review_channel_id INTEGER",

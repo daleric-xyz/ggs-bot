@@ -162,12 +162,6 @@
     "colour": 6908265
   },
   {
-    "name": "Hespori",
-    "wom_metric": "hespori",
-    "wiki_image": "Hespori.png",
-    "colour": 2263842
-  },
-  {
     "name": "K'ril Tsutsaroth",
     "wom_metric": "kril_tsutsaroth",
     "wiki_image": "K%27ril_Tsutsaroth.png",
@@ -202,12 +196,6 @@
     "wom_metric": "lunar_chests",
     "wiki_image": "Lunar_chest.png",
     "colour": 4286945
-  },
-  {
-    "name": "Mimic",
-    "wom_metric": "mimic",
-    "wiki_image": "The_Mimic.png",
-    "colour": 12951592
   },
   {
     "name": "Nex",
@@ -256,12 +244,6 @@
     "wom_metric": "shellbane_gryphon",
     "wiki_image": "Shellbane_gryphon.png",
     "colour": 7049120
-  },
-  {
-    "name": "Skotizo",
-    "wom_metric": "skotizo",
-    "wiki_image": "Skotizo.png",
-    "colour": 11141120
   },
   {
     "name": "Sol Heredit",

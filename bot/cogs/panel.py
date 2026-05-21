@@ -150,12 +150,16 @@ class ClanManagementPanel(discord.ui.LayoutView):
     # ── Competition callbacks ─────────────────────────────────────────────────
 
     async def _on_pick_botw(self, interaction: discord.Interaction):
-        from bot.cogs.competitions import BossSearchModal
-        await interaction.response.send_modal(BossSearchModal(interaction.guild_id))
+        if not await _is_mod(interaction): return await _deny(interaction)
+        from bot.cogs.competitions import BossCategoryView
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send("Select a category:", view=BossCategoryView(interaction.guild_id), ephemeral=True)
 
     async def _on_pick_sotw(self, interaction: discord.Interaction):
-        from bot.cogs.competitions import SkillSearchModal
-        await interaction.response.send_modal(SkillSearchModal(interaction.guild_id))
+        if not await _is_mod(interaction): return await _deny(interaction)
+        from bot.cogs.competitions import SkillPickView
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send("Select a skill:", view=SkillPickView(interaction.guild_id), ephemeral=True)
 
     async def _on_results(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)

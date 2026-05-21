@@ -348,7 +348,95 @@ class PostResultsView(discord.ui.View):
         await interaction.followup.send(embed=success(f"Results posted to {channel.mention}."), ephemeral=True)
 
 
-# ── Boss / Skill search modals (replaces 25-item select limit) ─────────────────
+# ── Boss category navigation ───────────────────────────────────────────────────
+
+BOSS_CATEGORIES: list[tuple[str, list[str]]] = [
+    ("🏆 Raids",             ["chambers_of_xeric", "chambers_of_xeric_challenge_mode",
+                               "theatre_of_blood", "theatre_of_blood_hard_mode",
+                               "tombs_of_amascut", "tombs_of_amascut_expert"]),
+    ("🎮 Minigames",         ["the_gauntlet", "the_corrupted_gauntlet",
+                               "tztok_jad", "tzkal_zuk",
+                               "wintertodt", "tempoross", "zalcano", "lunar_chests"]),
+    ("⚔️ God Wars",          ["general_graardor", "commander_zilyana",
+                               "kreearra", "kril_tsutsaroth", "nex"]),
+    ("☠️ Wilderness",        ["artio", "callisto", "calvarion",
+                               "chaos_elemental", "chaos_fanatic",
+                               "crazy_archaeologist", "deranged_archaeologist",
+                               "king_black_dragon", "scorpia", "spindel",
+                               "venenatis", "vetion"]),
+    ("🗡️ Slayer",            ["abyssal_sire", "alchemical_hydra", "araxxor",
+                               "cerberus", "grotesque_guardians", "kraken",
+                               "shellbane_gryphon", "thermonuclear_smoke_devil"]),
+    ("🌿 Varlamore",         ["sol_heredit", "amoxliatl", "the_hueycoatl", "doom_of_mokhaiotl"]),
+    ("💀 Desert Treasure 2", ["duke_sucellus", "the_leviathan", "the_whisperer", "vardorvis"]),
+    ("🎯 Other",             ["barrows_chests", "brutus", "bryophyta", "corporeal_beast",
+                               "dagannoth_prime", "dagannoth_rex", "dagannoth_supreme",
+                               "giant_mole", "kalphite_queen", "nightmare", "phosanis_nightmare",
+                               "obor", "phantom_muspah", "sarachnis", "scurrius",
+                               "the_royal_titans", "vorkath", "yama", "zulrah"]),
+]
+
+
+class _BossCategorySelect(discord.ui.Select):
+    def __init__(self, guild_id: int, bosses: list[dict]):
+        options = [discord.SelectOption(label=b["name"], value=b["name"]) for b in bosses]
+        super().__init__(placeholder="Choose a boss…", options=options)
+        self.guild_id = guild_id
+
+    async def callback(self, interaction: discord.Interaction):
+        item     = _BOSS_MAP[self.values[0]]
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, "boss", item["name"])
+        await interaction.response.send_message(
+            embed=_confirm_embed("botw", item, recently),
+            view=CompConfirmView("botw", item, self.guild_id),
+            ephemeral=True,
+        )
+
+
+class BossCategoryView(discord.ui.View):
+    """Category buttons — click one to get a select with that category's bosses."""
+
+    def __init__(self, guild_id: int):
+        super().__init__(timeout=120)
+        self.guild_id = guild_id
+        for i, (label, metrics) in enumerate(BOSS_CATEGORIES):
+            btn          = discord.ui.Button(label=label, style=discord.ButtonStyle.primary, row=i // 4)
+            btn.callback = self._make_callback(metrics)
+            self.add_item(btn)
+
+    def _make_callback(self, metrics: list[str]):
+        guild_id = self.guild_id
+        async def cb(interaction: discord.Interaction):
+            bosses = sorted([_BOSS_MAP[m] for m in metrics if m in _BOSS_MAP], key=lambda b: b["name"])
+            view   = discord.ui.View(timeout=60)
+            view.add_item(_BossCategorySelect(guild_id, bosses))
+            await interaction.response.send_message("Choose a boss:", view=view, ephemeral=True)
+        return cb
+
+
+class _SkillSelect(discord.ui.Select):
+    def __init__(self, guild_id: int):
+        options = [discord.SelectOption(label=s["name"], value=s["name"]) for s in sorted(SKILLS, key=lambda s: s["name"])]
+        super().__init__(placeholder="Choose a skill…", options=options)
+        self.guild_id = guild_id
+
+    async def callback(self, interaction: discord.Interaction):
+        item     = _SKILL_MAP[self.values[0]]
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, "skill", item["name"])
+        await interaction.response.send_message(
+            embed=_confirm_embed("sotw", item, recently),
+            view=CompConfirmView("sotw", item, self.guild_id),
+            ephemeral=True,
+        )
+
+
+class SkillPickView(discord.ui.View):
+    def __init__(self, guild_id: int):
+        super().__init__(timeout=60)
+        self.add_item(_SkillSelect(guild_id))
+
+
+# ── Boss / Skill search modals (kept for /competition panel fallback) ───────────
 
 class BossSearchModal(discord.ui.Modal, title="Pick Boss of the Week"):
     name = discord.ui.TextInput(
@@ -506,11 +594,13 @@ class CompPanel(discord.ui.View):
 
     @discord.ui.button(label="Pick BotW Boss", style=discord.ButtonStyle.success, emoji="🗡️")
     async def pick_botw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(BossSearchModal(interaction.guild_id))
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send("Select a category:", view=BossCategoryView(interaction.guild_id), ephemeral=True)
 
     @discord.ui.button(label="Pick SotW Skill", style=discord.ButtonStyle.success, emoji="⚔️")
     async def pick_sotw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(SkillSearchModal(interaction.guild_id))
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send("Select a skill:", view=SkillPickView(interaction.guild_id), ephemeral=True)
 
     @discord.ui.button(label="Current Results", style=discord.ButtonStyle.secondary, emoji="🏆", row=1)
     async def results(self, interaction: discord.Interaction, _: discord.ui.Button):
