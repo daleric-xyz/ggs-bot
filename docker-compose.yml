@@ -7,3 +7,8 @@ services:
     volumes:
       - ./data:/app/data
     working_dir: /app
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
