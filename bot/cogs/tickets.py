@@ -188,7 +188,7 @@ class TicketTypeSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(TicketCreateModal(self.values[0]))
+        await interaction.response.send_modal(TicketCreateModal(self.values[0], interaction.message))
 
 
 class TicketPanelView(discord.ui.LayoutView):
@@ -216,10 +216,11 @@ class TicketCreateModal(discord.ui.Modal):
         placeholder="Provide as much detail as possible so we can help you efficiently.",
     )
 
-    def __init__(self, ticket_type: str):
+    def __init__(self, ticket_type: str, panel_message: discord.Message | None = None):
         label = "Event" if ticket_type == "event" else "Support"
         super().__init__(title=f"Create {label} Ticket")
-        self.ticket_type = ticket_type
+        self.ticket_type    = ticket_type
+        self.panel_message  = panel_message
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -228,6 +229,12 @@ class TicketCreateModal(discord.ui.Modal):
             interaction.user, self.ticket_type, self.description.value.strip(),
         )
         await interaction.followup.send(embed=success(f"Ticket created: {channel.mention}"), ephemeral=True)
+
+        if self.panel_message:
+            try:
+                await self.panel_message.edit(view=TicketPanelView())
+            except discord.HTTPException:
+                pass
 
 
 # ── Close button (persistent) ─────────────────────────────────────────────────
