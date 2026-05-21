@@ -1,8 +1,10 @@
 """Single persistent control panel — one message, all panels combined in one LayoutView."""
 import discord
+from discord import app_commands
 from discord.ext import commands
 from pathlib import Path
 
+from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import announcement_container
 
@@ -72,13 +74,15 @@ class ClanManagementPanel(discord.ui.LayoutView):
             discord.ui.TextDisplay(
                 "## 📅 Events\n"
                 "Create and manage clan events. "
-                "New events are announced in the events channel and added to the 30-day board."
+                "New events are announced in the events channel and added to the 30-day board.\n"
+                "Use **Competition Event** for structured multi-skill / custom competition posts."
             ),
             SEP_SM,
             discord.ui.ActionRow(
-                _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
-                _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
-                _btn("Refresh Board",   S.secondary, "🔄", "static:events:refresh",  self._on_refresh),
+                _btn("Create Event",      S.success,   "📅", "static:events:create",      self._on_create),
+                _btn("Competition Event", S.primary,   "🏆", "static:events:create_rich", self._on_create_rich),
+                _btn("Upcoming Events",   S.secondary, "📋", "static:events:upcoming",     self._on_upcoming),
+                _btn("Refresh Board",     S.secondary, "🔄", "static:events:refresh",      self._on_refresh),
             ),
             SEP_LG,
 
@@ -87,7 +91,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 "## 🏆 Competitions\n"
                 "Manage Boss of the Week and Skill of the Week.\n"
                 "**Auto** picks the least-recently-used from the rotation pool. "
-                "**Pick** lets you choose manually."
+                "**Pick** lets you choose manually. Both require confirmation before posting."
             ),
             SEP_SM,
             discord.ui.ActionRow(
@@ -136,6 +140,11 @@ class ClanManagementPanel(discord.ui.LayoutView):
         from bot.cogs.events import EventCreateModal
         await interaction.response.send_modal(EventCreateModal())
 
+    async def _on_create_rich(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction): return await _deny(interaction)
+        from bot.cogs.events import RichEventModal
+        await interaction.response.send_modal(RichEventModal())
+
     async def _on_upcoming(self, interaction: discord.Interaction):
         from bot.utils.containers import events_board_container
         events = list(await interaction.guild.fetch_scheduled_events())
@@ -151,13 +160,15 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     async def _on_auto_botw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.competitions import _pick_from_pool, _run_competition, BOSSES, _next_monday_midnight
-        from datetime import datetime, timezone, timedelta
+        from bot.cogs.competitions import _pick_from_pool, BOSSES, _check_recent_use, CompConfirmView, _confirm_embed
         await interaction.response.defer(ephemeral=True)
-        item  = await _pick_from_pool(interaction.client.db, interaction.guild_id, "boss", BOSSES)
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        await _run_competition(interaction.client, interaction.guild, "botw", item, start, _next_monday_midnight())
-        await interaction.followup.send(f"BotW auto-started: **{item['name']}**", ephemeral=True)
+        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "boss", BOSSES)
+        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "boss", item["name"])
+        await interaction.followup.send(
+            embed=_confirm_embed("botw", item, recently),
+            view=CompConfirmView("botw", item, interaction.guild_id),
+            ephemeral=True,
+        )
 
     async def _on_pick_botw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
@@ -166,13 +177,15 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     async def _on_auto_sotw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.competitions import _pick_from_pool, _run_competition, SKILLS, _next_monday_midnight
-        from datetime import datetime, timezone, timedelta
+        from bot.cogs.competitions import _pick_from_pool, SKILLS, _check_recent_use, CompConfirmView, _confirm_embed
         await interaction.response.defer(ephemeral=True)
-        item  = await _pick_from_pool(interaction.client.db, interaction.guild_id, "skill", SKILLS)
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        await _run_competition(interaction.client, interaction.guild, "sotw", item, start, _next_monday_midnight())
-        await interaction.followup.send(f"SotW auto-started: **{item['name']}**", ephemeral=True)
+        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "skill", SKILLS)
+        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "skill", item["name"])
+        await interaction.followup.send(
+            embed=_confirm_embed("sotw", item, recently),
+            view=CompConfirmView("sotw", item, interaction.guild_id),
+            ephemeral=True,
+        )
 
     async def _on_pick_sotw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
@@ -181,61 +194,13 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     async def _on_results(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.competitions import _BOSS_MAP, _SKILL_MAP
-        from bot.utils.containers import results_container
-        from datetime import datetime, timezone
-        await interaction.response.defer(ephemeral=True)
-        now = int(datetime.now(timezone.utc).timestamp())
-        async with interaction.client.db.execute(
-            "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
-            "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ? "
-            "ORDER BY start_time DESC LIMIT 1",
-            (interaction.guild_id, now),
-        ) as cur:
-            row = await cur.fetchone()
-        if not row:
-            return await interaction.followup.send(embed=error("No active competition."), ephemeral=True)
-        comp_type, item_name, wom_id = row
-        wom    = getattr(interaction.client, "wom", None)
-        temple = getattr(interaction.client, "temple", None)
-        participants = []
-        if wom and wom_id:
-            try: participants = await wom.get_competition_standings(wom_id)
-            except Exception: pass
-        item = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
-        await interaction.followup.send(view=results_container(
-            comp_type, item, participants,
-            wom_comp_url=wom.competition_url(wom_id) if (wom and wom_id) else None,
-            wom_group_url=wom.group_url() if wom else None,
-            temple_url=temple.group_url() if temple else None,
-        ), ephemeral=True)
+        from bot.cogs.competitions import _show_results
+        await _show_results(interaction)
 
     async def _on_wom(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.competitions import WOMCompetitionsView
-        from datetime import datetime, timezone
-        await interaction.response.defer(ephemeral=True)
-        wom = getattr(interaction.client, "wom", None)
-        if not wom:
-            return await interaction.followup.send(embed=error("WOM not configured."), ephemeral=True)
-        try:
-            competitions = await wom.get_group_competitions()
-        except Exception as exc:
-            return await interaction.followup.send(embed=error(str(exc)), ephemeral=True)
-        if not competitions:
-            return await interaction.followup.send(embed=error("No competitions found."), ephemeral=True)
-        now   = datetime.now(timezone.utc)
-        embed = discord.Embed(title="📜 WOM Competitions", colour=GOLD)
-        for comp in competitions[:10]:
-            ends_at   = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
-            starts_at = datetime.fromisoformat(comp["startsAt"].replace("Z", "+00:00"))
-            status    = "🟢 Live" if starts_at <= now <= ends_at else ("⏳ Upcoming" if now < starts_at else "🔴 Ended")
-            embed.add_field(
-                name=f"{comp['title']} (#{comp['id']})",
-                value=f"{status}\n{discord.utils.format_dt(starts_at, 'd')} → {discord.utils.format_dt(ends_at, 'd')}",
-                inline=True,
-            )
-        await interaction.followup.send(embed=embed, view=WOMCompetitionsView(competitions, wom), ephemeral=True)
+        from bot.cogs.competitions import _show_wom_competitions
+        await _show_wom_competitions(interaction)
 
     # ── Poll callbacks ────────────────────────────────────────────────────────
 
@@ -266,26 +231,30 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     async def _on_announce(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        async with interaction.client.db.execute(
-            "SELECT announcements_channel_id FROM guild_config WHERE guild_id = ?",
-            (interaction.guild_id,),
-        ) as cur:
-            row = await cur.fetchone()
-        default_id = row[0] if row else None
-        ch = interaction.guild.get_channel(default_id) if default_id else None
-        desc = (
-            f"Default channel: {ch.mention}" if ch
-            else "⚠️ No default channel set — configure one in `/admin` → Channels."
-        )
-        embed = discord.Embed(
-            title="📣 Post Announcement",
-            description=desc + "\n\nOptionally override the channel below, then click **Write Announcement**.",
-            colour=GOLD,
-        )
-        await interaction.response.send_message(embed=embed, view=AnnouncementChannelView(default_id), ephemeral=True)
+        await _send_announce_prompt(interaction)
 
 
 # ── Announcement flow ─────────────────────────────────────────────────────────
+
+async def _send_announce_prompt(interaction: discord.Interaction) -> None:
+    async with interaction.client.db.execute(
+        "SELECT announcements_channel_id FROM guild_config WHERE guild_id = ?",
+        (interaction.guild_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    default_id = row[0] if row else None
+    ch = interaction.guild.get_channel(default_id) if default_id else None
+    desc = (
+        f"Default channel: {ch.mention}" if ch
+        else "⚠️ No default channel set — configure one in `/admin` → Channels."
+    )
+    embed = discord.Embed(
+        title="📣 Post Announcement",
+        description=desc + "\n\nOptionally override the channel below, then click **Write Announcement**.",
+        colour=GOLD,
+    )
+    await interaction.response.send_message(embed=embed, view=AnnouncementChannelView(default_id), ephemeral=True)
+
 
 class AnnouncementChannelView(discord.ui.View):
     def __init__(self, default_channel_id: int | None):
@@ -339,6 +308,11 @@ class Panel(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         bot.add_view(ClanManagementPanel())
+
+    @app_commands.command(name="announce", description="Post a clan announcement")
+    @is_mod()
+    async def announce_cmd(self, interaction: discord.Interaction):
+        await _send_announce_prompt(interaction)
 
     async def post_panels(self, channel: discord.TextChannel) -> None:
         db = self.bot.db

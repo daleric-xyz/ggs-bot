@@ -206,6 +206,52 @@ def events_board_container(events: list[discord.ScheduledEvent]) -> discord.ui.L
     return view
 
 
+# ── Structured competition / custom event announcement ─────────────────────────
+
+def rich_event_container(
+    title: str,
+    overview: str,
+    start: datetime,
+    end: datetime,
+    details: str,
+) -> discord.ui.LayoutView:
+    """Container for structured event posts.
+
+    `details` is rendered as-is — use Discord markdown for sections, e.g.:
+      **📊 Tracked Skills**\\n• Farming\\n• Fishing
+      **⚖️ Rules**\\n• Each skill capped at 500k XP
+      **🏆 Prizes**\\n🥇 1st place: ...
+      **📨 How to Participate**\\nEnsure WOM XP Updater is installed.
+    """
+    view = discord.ui.LayoutView(timeout=None)
+
+    children: list[discord.ui.Item] = [
+        discord.ui.TextDisplay(f"## {title}"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(overview),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(
+            f"**📅 Event Duration**\n"
+            f"Starts: **{discord.utils.format_dt(start, 'F')}**\n"
+            f"Ends:   **{discord.utils.format_dt(end, 'F')}**"
+        ),
+    ]
+
+    if details.strip():
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(details),
+        ]
+
+    children += [
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(f"-# Event starts {discord.utils.format_dt(start, 'R')}"),
+    ]
+
+    view.add_item(discord.ui.Container(*children, accent_colour=GOLD))
+    return view
+
+
 # ── Single event announcement ──────────────────────────────────────────────────
 
 def event_announce_container(

@@ -7,7 +7,7 @@ from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, reminder, error, success
-from bot.utils.containers import events_board_container, event_announce_container
+from bot.utils.containers import events_board_container, event_announce_container, rich_event_container
 
 
 _DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]
@@ -115,6 +115,111 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
         await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
 
 
+class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
+    """Structured event post matching the multi-section competition announcement format."""
+    title_input = discord.ui.TextInput(
+        label="Title (emoji + name)",
+        max_length=100,
+        placeholder="🌿 Gathering Weekend — XP Competition",
+    )
+    overview = discord.ui.TextInput(
+        label="Overview / Description",
+        style=discord.TextStyle.paragraph,
+        max_length=500,
+        placeholder="Get ready for a gathering-focused XP event! All skill levels welcome.",
+    )
+    start_input = discord.ui.TextInput(
+        label="Start (DD/MM/YYYY HH:MM UTC)",
+        placeholder="25/12/2025 20:00",
+        max_length=20,
+    )
+    end_input = discord.ui.TextInput(
+        label="End (DD/MM/YYYY HH:MM UTC)",
+        placeholder="28/12/2025 20:00",
+        max_length=20,
+    )
+    details = discord.ui.TextInput(
+        label="Tracked Items, Rules, Prizes, Participation",
+        style=discord.TextStyle.paragraph,
+        max_length=2000,
+        required=False,
+        placeholder=(
+            "**📊 Tracked Skills**\n• Farming\n• Fishing\n\n"
+            "**⚖️ Rules**\n• Each skill capped at 500k XP\n\n"
+            "**🏆 Prizes**\n🥇 1st place: ...\n\n"
+            "**📨 How to Participate**\nEnsure WOM XP Updater is installed."
+        ),
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        start = _parse_dt(self.start_input.value)
+        end   = _parse_dt(self.end_input.value)
+        if not start or not end:
+            await interaction.response.send_message(
+                embed=error("Invalid date format. Use DD/MM/YYYY HH:MM (UTC)."), ephemeral=True
+            )
+            return
+        if end <= start:
+            await interaction.response.send_message(
+                embed=error("End time must be after start time."), ephemeral=True
+            )
+            return
+        if start <= datetime.now(timezone.utc):
+            await interaction.response.send_message(
+                embed=error("Start time must be in the future."), ephemeral=True
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+
+        title    = self.title_input.value.strip()
+        overview = self.overview.value.strip()
+        details  = self.details.value.strip()
+
+        disc_event = await interaction.guild.create_scheduled_event(
+            name=title,
+            description=overview or None,
+            start_time=start,
+            end_time=end,
+            entity_type=discord.EntityType.external,
+            entity_metadata=discord.EntityMetadata(location="Online / Discord"),
+            privacy_level=discord.PrivacyLevel.guild_only,
+        )
+
+        db = interaction.client.db
+        async with db.execute(
+            """
+            INSERT INTO events
+                (guild_id, discord_event_id, title, description, event_type, start_time, end_time)
+            VALUES (?, ?, ?, ?, 'custom', ?, ?)
+            """,
+            (interaction.guild_id, disc_event.id, title, overview,
+             int(start.timestamp()), int(end.timestamp())),
+        ) as cur:
+            event_id = cur.lastrowid
+        await db.commit()
+
+        async with db.execute(
+            "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
+            (interaction.guild_id,),
+        ) as cur:
+            row = await cur.fetchone()
+
+        if row and row[0]:
+            channel = interaction.guild.get_channel(row[0])
+            if channel:
+                view = rich_event_container(title, overview, start, end, details)
+                msg  = await channel.send(view=view)
+                await db.execute(
+                    "UPDATE events SET announcement_message_id = ? WHERE id = ?",
+                    (msg.id, event_id),
+                )
+                await db.commit()
+
+        await interaction.client.get_cog("Events").refresh_board(interaction.guild)
+        await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
+
+
 class EventsPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
@@ -122,6 +227,10 @@ class EventsPanel(discord.ui.View):
     @discord.ui.button(label="Create Event", style=discord.ButtonStyle.success, emoji="📅")
     async def create(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_modal(EventCreateModal())
+
+    @discord.ui.button(label="Competition Event", style=discord.ButtonStyle.primary, emoji="🏆")
+    async def create_rich(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(RichEventModal())
 
     @discord.ui.button(label="Upcoming Events", style=discord.ButtonStyle.secondary, emoji="📋")
     async def upcoming(self, interaction: discord.Interaction, _: discord.ui.Button):

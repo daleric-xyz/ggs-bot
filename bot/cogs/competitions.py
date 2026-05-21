@@ -1,6 +1,5 @@
 """BotW / SotW — auto-scheduler, pool management, WOM integration, results posting."""
 import json
-import random
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -17,8 +16,19 @@ from bot.utils.wiki import sprite
 BOSSES: list[dict] = json.loads(Path("data/bosses.json").read_text())
 SKILLS: list[dict] = json.loads(Path("data/skills.json").read_text())
 
-_BOSS_MAP = {b["name"]: b for b in BOSSES}
+_BOSS_MAP  = {b["name"]: b for b in BOSSES}
 _SKILL_MAP = {s["name"]: s for s in SKILLS}
+
+_DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]
+
+
+def _parse_dt(value: str) -> datetime | None:
+    for fmt in _DT_FORMATS:
+        try:
+            return datetime.strptime(value.strip(), fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
 
 
 def _next_monday_midnight() -> datetime:
@@ -27,36 +37,45 @@ def _next_monday_midnight() -> datetime:
     return (now + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-async def _pick_from_pool(db, guild_id: int, pool_type: str, items: list[dict]) -> dict:
+async def _pick_from_pool(
+    db, guild_id: int, pool_type: str, items: list[dict], exclude: str | None = None
+) -> dict:
     """Return the least-recently-used item not excluded from the pool."""
     async with db.execute(
         """
-        SELECT item_name, last_used_at FROM competition_pool
+        SELECT item_name FROM competition_pool
         WHERE guild_id = ? AND pool_type = ? AND excluded = 0
+          AND (? IS NULL OR item_name != ?)
         ORDER BY last_used_at ASC NULLS FIRST
         LIMIT 1
         """,
-        (guild_id, pool_type),
+        (guild_id, pool_type, exclude, exclude),
     ) as cur:
         row = await cur.fetchone()
 
     if row:
-        name = row[0]
         item_map = _BOSS_MAP if pool_type == "boss" else _SKILL_MAP
-        return item_map.get(name, items[0])
+        return item_map.get(row[0], items[0])
 
-    # Pool not seeded yet — seed it, then pick first
     for item in items:
         await db.execute(
-            """
-            INSERT INTO competition_pool (guild_id, pool_type, item_name)
-            VALUES (?, ?, ?)
-            ON CONFLICT DO NOTHING
-            """,
+            "INSERT INTO competition_pool (guild_id, pool_type, item_name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
             (guild_id, pool_type, item["name"]),
         )
     await db.commit()
     return items[0]
+
+
+async def _check_recent_use(
+    db, guild_id: int, pool_type: str, item_name: str, days: int = 14
+) -> bool:
+    cutoff = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
+    async with db.execute(
+        "SELECT last_used_at FROM competition_pool WHERE guild_id = ? AND pool_type = ? AND item_name = ?",
+        (guild_id, pool_type, item_name),
+    ) as cur:
+        row = await cur.fetchone()
+    return bool(row and row[0] and row[0] > cutoff)
 
 
 async def _mark_used(db, guild_id: int, pool_type: str, item_name: str) -> None:
@@ -84,8 +103,8 @@ async def _run_competition(
     db  = bot.db
     wom = getattr(bot, "wom", None)
 
-    wom_id       = None
-    wom_comp_url = None
+    wom_id        = None
+    wom_comp_url  = None
     wom_group_url = wom.group_url() if wom else None
     temple_url    = bot.temple.group_url() if getattr(bot, "temple", None) else None
 
@@ -119,33 +138,173 @@ async def _run_competition(
         if channel:
             await channel.send(view=view)
 
-    async with db.execute(
+    await db.execute(
         """
         INSERT INTO events (guild_id, wom_competition_id, title, event_type, boss_or_skill, start_time, end_time)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         (
-            guild.id,
-            wom_id,
+            guild.id, wom_id,
             f"{item['name']} {'BotW' if comp_type == 'botw' else 'SotW'}",
-            comp_type,
-            item["name"],
-            int(start.timestamp()),
-            int(end.timestamp()),
+            comp_type, item["name"],
+            int(start.timestamp()), int(end.timestamp()),
         ),
-    ) as cur:
-        pass
+    )
     await db.commit()
     await _mark_used(db, guild.id, "boss" if comp_type == "botw" else "skill", item["name"])
 
 
+# ── Confirmation flow ──────────────────────────────────────────────────────────
+
+def _confirm_embed(comp_type: str, item: dict, recently_used: bool) -> discord.Embed:
+    label    = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    noun     = "boss" if comp_type == "botw" else "skill"
+    icon     = "🗡️" if comp_type == "botw" else "⚔️"
+    next_end = _next_monday_midnight()
+    desc = (
+        f"**{item['name']}** has been selected as this week's {noun}.\n\n"
+        + (f"> ⚠️ **{item['name']}** was used within the last 14 days.\n\n" if recently_used else "")
+        + f"Default schedule ends {discord.utils.format_dt(next_end, 'F')}.\n"
+        "Confirm to start with the default schedule, or customise the dates."
+    )
+    return discord.Embed(
+        title=f"{icon} Start {label}?",
+        description=desc,
+        colour=item.get("colour", GOLD),
+    )
+
+
+class CompConfirmView(discord.ui.View):
+    def __init__(self, comp_type: str, item: dict, guild_id: int):
+        super().__init__(timeout=120)
+        self.comp_type = comp_type
+        self.item      = item
+        self.guild_id  = guild_id
+
+    @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success, emoji="✅", row=0)
+    async def confirm(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
+        await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, _next_monday_midnight())
+        label = "BotW" if self.comp_type == "botw" else "SotW"
+        await interaction.followup.send(embed=success(f"{label} started: **{self.item['name']}**"), ephemeral=True)
+
+    @discord.ui.button(label="Custom Dates", style=discord.ButtonStyle.primary, emoji="📅", row=0)
+    async def custom_dates(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(CompDateModal(self.comp_type, self.item))
+
+    @discord.ui.button(label="Re-roll", style=discord.ButtonStyle.secondary, emoji="🎲", row=0)
+    async def reroll(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        pool_type = "boss" if self.comp_type == "botw" else "skill"
+        items     = BOSSES if self.comp_type == "botw" else SKILLS
+        new_item  = await _pick_from_pool(
+            interaction.client.db, self.guild_id, pool_type, items, exclude=self.item["name"]
+        )
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, pool_type, new_item["name"])
+        await interaction.followup.send(
+            embed=_confirm_embed(self.comp_type, new_item, recently),
+            view=CompConfirmView(self.comp_type, new_item, self.guild_id),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger, emoji="✖️", row=0)
+    async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_message(embed=error("Cancelled."), ephemeral=True)
+
+
+class CompDateModal(discord.ui.Modal, title="Set Competition Dates"):
+    start_input = discord.ui.TextInput(
+        label="Start (DD/MM/YYYY HH:MM UTC)",
+        placeholder="25/12/2025 20:00",
+        max_length=20,
+    )
+    end_input = discord.ui.TextInput(
+        label="End (DD/MM/YYYY HH:MM UTC)",
+        placeholder="01/01/2026 20:00",
+        max_length=20,
+    )
+
+    def __init__(self, comp_type: str, item: dict):
+        super().__init__()
+        self.comp_type = comp_type
+        self.item      = item
+
+    async def on_submit(self, interaction: discord.Interaction):
+        start = _parse_dt(self.start_input.value)
+        end   = _parse_dt(self.end_input.value)
+        if not start or not end:
+            await interaction.response.send_message(
+                embed=error("Invalid date format. Use DD/MM/YYYY HH:MM (UTC)."), ephemeral=True
+            )
+            return
+        if end <= start:
+            await interaction.response.send_message(
+                embed=error("End time must be after start time."), ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
+        label = "BotW" if self.comp_type == "botw" else "SotW"
+        await interaction.followup.send(
+            embed=success(
+                f"{label} started: **{self.item['name']}**\n"
+                f"{discord.utils.format_dt(start, 'f')} → {discord.utils.format_dt(end, 'f')}"
+            ),
+            ephemeral=True,
+        )
+
+
+# ── Post results flow ──────────────────────────────────────────────────────────
+
+class PostResultsView(discord.ui.View):
+    def __init__(
+        self, comp_type: str, item: dict, participants: list,
+        wom_comp_url, wom_group_url, temple_url,
+    ):
+        super().__init__(timeout=120)
+        self.comp_type     = comp_type
+        self.item          = item
+        self.participants  = participants
+        self.wom_comp_url  = wom_comp_url
+        self.wom_group_url = wom_group_url
+        self.temple_url    = temple_url
+        self.channel_id: int | None = None
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="Select channel to post results",
+        channel_types=[discord.ChannelType.text],
+        min_values=0, max_values=1,
+        row=0,
+    )
+    async def channel_select(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        self.channel_id = select.values[0].id if select.values else None
+        await interaction.response.defer()
+
+    @discord.ui.button(label="Post Results", style=discord.ButtonStyle.success, emoji="📤", row=1)
+    async def post(self, interaction: discord.Interaction, _: discord.ui.Button):
+        if not self.channel_id:
+            await interaction.response.send_message(embed=error("Select a channel first."), ephemeral=True)
+            return
+        channel = interaction.guild.get_channel(self.channel_id)
+        if not channel:
+            await interaction.response.send_message(embed=error("Channel not found."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        await channel.send(view=results_container(
+            self.comp_type, self.item, self.participants,
+            self.wom_comp_url, self.wom_group_url, self.temple_url,
+        ))
+        await interaction.followup.send(embed=success(f"Results posted to {channel.mention}."), ephemeral=True)
+
+
+# ── Boss / Skill select views ──────────────────────────────────────────────────
+
 class BossSelectView(discord.ui.View):
     def __init__(self, guild_id: int):
         super().__init__(timeout=60)
-        options = [
-            discord.SelectOption(label=b["name"], value=b["name"])
-            for b in BOSSES[:25]
-        ]
+        options = [discord.SelectOption(label=b["name"], value=b["name"]) for b in BOSSES[:25]]
         self.add_item(BossSelect(guild_id, options))
 
 
@@ -155,22 +314,19 @@ class BossSelect(discord.ui.Select):
         self.guild_id = guild_id
 
     async def callback(self, interaction: discord.Interaction):
-        item  = _BOSS_MAP[self.values[0]]
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        end   = _next_monday_midnight()
-        await _run_competition(interaction.client, interaction.guild, "botw", item, start, end)
+        item     = _BOSS_MAP[self.values[0]]
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, "boss", item["name"])
         await interaction.response.send_message(
-            embed=success(f"BotW started: **{item['name']}**"), ephemeral=True
+            embed=_confirm_embed("botw", item, recently),
+            view=CompConfirmView("botw", item, self.guild_id),
+            ephemeral=True,
         )
 
 
 class SkillSelectView(discord.ui.View):
     def __init__(self, guild_id: int):
         super().__init__(timeout=60)
-        options = [
-            discord.SelectOption(label=s["name"], value=s["name"])
-            for s in SKILLS
-        ]
+        options = [discord.SelectOption(label=s["name"], value=s["name"]) for s in SKILLS]
         self.add_item(SkillSelect(guild_id, options))
 
 
@@ -180,30 +336,29 @@ class SkillSelect(discord.ui.Select):
         self.guild_id = guild_id
 
     async def callback(self, interaction: discord.Interaction):
-        item  = _SKILL_MAP[self.values[0]]
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        end   = _next_monday_midnight()
-        await _run_competition(interaction.client, interaction.guild, "sotw", item, start, end)
+        item     = _SKILL_MAP[self.values[0]]
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, "skill", item["name"])
         await interaction.response.send_message(
-            embed=success(f"SotW started: **{item['name']}**"), ephemeral=True
+            embed=_confirm_embed("sotw", item, recently),
+            view=CompConfirmView("sotw", item, self.guild_id),
+            ephemeral=True,
         )
 
 
+# ── WOM query views ────────────────────────────────────────────────────────────
+
 class WOMCompetitionsView(discord.ui.View):
-    """Shows WOM competitions with a select to view standings or delete."""
     def __init__(self, competitions: list[dict], wom):
         super().__init__(timeout=120)
-        self.competitions = competitions
-        self.wom = wom
-
-        now = datetime.now(timezone.utc)
+        now     = datetime.now(timezone.utc)
         options = []
         for comp in competitions[:25]:
-            ends_at   = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
-            status    = "🟢" if ends_at > now else "🔴"
-            label     = f"{status} {comp['title']}"[:100]
-            options.append(discord.SelectOption(label=label, value=str(comp["id"])))
-
+            ends_at = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
+            status  = "🟢" if ends_at > now else "🔴"
+            options.append(discord.SelectOption(
+                label=f"{status} {comp['title']}"[:100],
+                value=str(comp["id"]),
+            ))
         if options:
             self.add_item(WOMCompSelect(options, wom))
 
@@ -223,15 +378,14 @@ class WOMCompSelect(discord.ui.Select):
             await interaction.followup.send(embed=error(f"WOM error: {exc}"), ephemeral=True)
             return
 
-        metric     = comp.get("metric", "")
-        comp_type  = "botw" if metric not in [s["wom_metric"] for s in SKILLS] else "sotw"
-        item_name  = comp.get("title", metric)
-        item_map   = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
-        item       = item_map.get(item_name, {})
-        thumb      = sprite(item["wiki_image"]) if item.get("wiki_image") else None
+        metric    = comp.get("metric", "")
+        comp_type = "botw" if metric not in [s["wom_metric"] for s in SKILLS] else "sotw"
+        item_map  = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
+        item      = item_map.get(comp.get("title", metric), {})
+        thumb     = sprite(item["wiki_image"]) if item.get("wiki_image") else None
 
-        ends_at  = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
-        is_live  = ends_at > datetime.now(timezone.utc)
+        ends_at = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
+        is_live = ends_at > datetime.now(timezone.utc)
 
         embed = competition_results(
             comp_type, comp.get("title", metric), participants,
@@ -242,8 +396,8 @@ class WOMCompSelect(discord.ui.Select):
             value=f"{'🟢 Live' if is_live else '🔴 Ended'} • [View on WOM]({self.wom.competition_url(comp_id)})",
             inline=False,
         )
-        view = WOMCompActionView(comp_id, self.wom) if is_live else None
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        action_view = WOMCompActionView(comp_id, self.wom) if is_live else None
+        await interaction.followup.send(embed=embed, view=action_view, ephemeral=True)
 
 
 class WOMCompActionView(discord.ui.View):
@@ -269,18 +423,21 @@ class WOMCompActionView(discord.ui.View):
             await interaction.response.send_message(embed=error(str(exc)), ephemeral=True)
 
 
+# ── /competition slash-command panel ──────────────────────────────────────────
+
 class CompPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
 
     @discord.ui.button(label="Auto BotW", style=discord.ButtonStyle.success, emoji="🗡️")
     async def auto_botw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        item  = await _pick_from_pool(interaction.client.db, interaction.guild_id, "boss", BOSSES)
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        end   = _next_monday_midnight()
-        await _run_competition(interaction.client, interaction.guild, "botw", item, start, end)
-        await interaction.response.send_message(
-            embed=success(f"BotW auto-started: **{item['name']}**"), ephemeral=True
+        await interaction.response.defer(ephemeral=True)
+        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "boss", BOSSES)
+        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "boss", item["name"])
+        await interaction.followup.send(
+            embed=_confirm_embed("botw", item, recently),
+            view=CompConfirmView("botw", item, interaction.guild_id),
+            ephemeral=True,
         )
 
     @discord.ui.button(label="Pick BotW Boss", style=discord.ButtonStyle.primary, emoji="🔍")
@@ -291,12 +448,13 @@ class CompPanel(discord.ui.View):
 
     @discord.ui.button(label="Auto SotW", style=discord.ButtonStyle.success, emoji="⚔️")
     async def auto_sotw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        item  = await _pick_from_pool(interaction.client.db, interaction.guild_id, "skill", SKILLS)
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        end   = _next_monday_midnight()
-        await _run_competition(interaction.client, interaction.guild, "sotw", item, start, end)
-        await interaction.response.send_message(
-            embed=success(f"SotW auto-started: **{item['name']}**"), ephemeral=True
+        await interaction.response.defer(ephemeral=True)
+        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "skill", SKILLS)
+        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "skill", item["name"])
+        await interaction.followup.send(
+            embed=_confirm_embed("sotw", item, recently),
+            view=CompConfirmView("sotw", item, interaction.guild_id),
+            ephemeral=True,
         )
 
     @discord.ui.button(label="Pick SotW Skill", style=discord.ButtonStyle.primary, emoji="🔍")
@@ -307,78 +465,89 @@ class CompPanel(discord.ui.View):
 
     @discord.ui.button(label="Current Results", style=discord.ButtonStyle.secondary, emoji="🏆", row=1)
     async def results(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        now = int(datetime.now(timezone.utc).timestamp())
-        db  = interaction.client.db
-
-        async with db.execute(
-            """
-            SELECT id, title, event_type, boss_or_skill, wom_competition_id
-            FROM events
-            WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ?
-            ORDER BY start_time DESC LIMIT 1
-            """,
-            (interaction.guild_id, now),
-        ) as cur:
-            row = await cur.fetchone()
-
-        if not row:
-            await interaction.followup.send(embed=error("No active competition found."), ephemeral=True)
-            return
-
-        _, title, comp_type, item_name, wom_id = row
-        participants = []
-
-        wom = getattr(interaction.client, "wom", None)
-        if wom and wom_id:
-            try:
-                participants = await wom.get_competition_standings(wom_id)
-            except Exception:
-                pass
-
-        item_map      = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
-        item          = item_map.get(item_name, {})
-        wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
-        wom_group_url = wom.group_url() if wom else None
-        temple        = getattr(interaction.client, "temple", None)
-        temple_url    = temple.group_url() if temple else None
-        view          = results_container(comp_type, item, participants, wom_comp_url, wom_group_url, temple_url)
-        await interaction.followup.send(view=view, ephemeral=True)
+        await _show_results(interaction)
 
     @discord.ui.button(label="WOM Competitions", style=discord.ButtonStyle.secondary, emoji="📜", row=1)
     async def wom_competitions(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        wom = getattr(interaction.client, "wom", None)
-        if not wom:
-            await interaction.followup.send(
-                embed=error("WOM not configured. Set `WOM_GROUP_ID` in your `.env`."), ephemeral=True
-            )
-            return
+        await _show_wom_competitions(interaction)
+
+
+# ── Shared result/WOM helpers ──────────────────────────────────────────────────
+
+async def _show_results(interaction: discord.Interaction) -> None:
+    await interaction.response.defer(ephemeral=True)
+    now = int(datetime.now(timezone.utc).timestamp())
+    async with interaction.client.db.execute(
+        "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
+        "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ? "
+        "ORDER BY start_time DESC LIMIT 1",
+        (interaction.guild_id, now),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        await interaction.followup.send(embed=error("No active competition."), ephemeral=True)
+        return
+
+    comp_type, item_name, wom_id = row
+    wom    = getattr(interaction.client, "wom", None)
+    temple = getattr(interaction.client, "temple", None)
+    participants: list = []
+    if wom and wom_id:
         try:
-            competitions = await wom.get_group_competitions()
-        except Exception as exc:
-            await interaction.followup.send(embed=error(f"WOM error: {exc}"), ephemeral=True)
-            return
+            participants = await wom.get_competition_standings(wom_id)
+        except Exception:
+            pass
 
-        if not competitions:
-            await interaction.followup.send(embed=error("No competitions found for this group."), ephemeral=True)
-            return
+    item          = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
+    wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
+    wom_group_url = wom.group_url() if wom else None
+    temple_url    = temple.group_url() if temple else None
 
-        now   = datetime.now(timezone.utc)
-        embed = discord.Embed(title="📜 WOM Competitions", colour=GOLD)
-        for comp in competitions[:10]:
-            ends_at  = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
-            starts_at = datetime.fromisoformat(comp["startsAt"].replace("Z", "+00:00"))
-            status   = "🟢 Live" if starts_at <= now <= ends_at else ("⏳ Upcoming" if now < starts_at else "🔴 Ended")
-            embed.add_field(
-                name=f"{comp['title']} (#{comp['id']})",
-                value=f"{status}\n{discord.utils.format_dt(starts_at, 'd')} → {discord.utils.format_dt(ends_at, 'd')}",
-                inline=True,
-            )
+    await interaction.followup.send(
+        view=results_container(comp_type, item, participants, wom_comp_url, wom_group_url, temple_url),
+        ephemeral=True,
+    )
+    await interaction.followup.send(
+        embed=discord.Embed(
+            title="📤 Post Results",
+            description="Select a channel and click **Post Results** to publish the leaderboard.",
+            colour=GOLD,
+        ),
+        view=PostResultsView(comp_type, item, participants, wom_comp_url, wom_group_url, temple_url),
+        ephemeral=True,
+    )
 
-        view = WOMCompetitionsView(competitions, wom)
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
+async def _show_wom_competitions(interaction: discord.Interaction) -> None:
+    await interaction.response.defer(ephemeral=True)
+    wom = getattr(interaction.client, "wom", None)
+    if not wom:
+        await interaction.followup.send(embed=error("WOM not configured."), ephemeral=True)
+        return
+    try:
+        competitions = await wom.get_group_competitions()
+    except Exception as exc:
+        await interaction.followup.send(embed=error(str(exc)), ephemeral=True)
+        return
+    if not competitions:
+        await interaction.followup.send(embed=error("No competitions found for this group."), ephemeral=True)
+        return
+
+    now   = datetime.now(timezone.utc)
+    embed = discord.Embed(title="📜 WOM Competitions", colour=GOLD)
+    for comp in competitions[:10]:
+        ends_at   = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
+        starts_at = datetime.fromisoformat(comp["startsAt"].replace("Z", "+00:00"))
+        status    = "🟢 Live" if starts_at <= now <= ends_at else ("⏳ Upcoming" if now < starts_at else "🔴 Ended")
+        embed.add_field(
+            name=f"{comp['title']} (#{comp['id']})",
+            value=f"{status}\n{discord.utils.format_dt(starts_at, 'd')} → {discord.utils.format_dt(ends_at, 'd')}",
+            inline=True,
+        )
+    await interaction.followup.send(embed=embed, view=WOMCompetitionsView(competitions, wom), ephemeral=True)
+
+
+# ── Cog ───────────────────────────────────────────────────────────────────────
 
 class Competitions(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -402,9 +571,13 @@ class Competitions(commands.Cog):
         )
         await interaction.response.send_message(embed=embed, view=CompPanel(), ephemeral=True)
 
+    @app_commands.command(name="results", description="View current competition results")
+    @is_mod()
+    async def results_cmd(self, interaction: discord.Interaction):
+        await _show_results(interaction)
+
     @tasks.loop(hours=24)
     async def weekly_scheduler(self):
-        """Auto-start BotW and SotW every Monday at midnight UTC if enabled."""
         now = datetime.now(timezone.utc)
         if now.weekday() != 0 or now.hour != 0:
             return

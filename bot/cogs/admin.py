@@ -135,26 +135,42 @@ class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
 # ── Post control panel ────────────────────────────────────────────────────────
 
 class PostPanelView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, current_channel: discord.TextChannel | None = None):
         super().__init__(timeout=180)
+        self.current_channel = current_channel
+        if current_channel:
+            btn = discord.ui.Button(
+                label=f"Repost to #{current_channel.name}",
+                style=discord.ButtonStyle.success,
+                emoji="🔄",
+                row=1,
+            )
+            btn.callback = self._on_repost
+            self.add_item(btn)
 
     @discord.ui.select(
         cls=discord.ui.ChannelSelect,
-        placeholder="Select channel to post the control panel in",
+        placeholder="Change channel",
         channel_types=[discord.ChannelType.text],
         min_values=1, max_values=1,
+        row=0,
     )
     async def channel_select(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
         channel = interaction.guild.get_channel(select.values[0].id)
         if not channel:
-            await interaction.response.send_message(
-                embed=error("Channel not found."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("Channel not found."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         await interaction.client.get_cog("Panel").post_panels(channel)
         await interaction.followup.send(
             embed=success(f"Control panel posted to {channel.mention}."), ephemeral=True
+        )
+
+    async def _on_repost(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await interaction.client.get_cog("Panel").post_panels(self.current_channel)
+        await interaction.followup.send(
+            embed=success(f"Control panel reposted to {self.current_channel.mention}."), ephemeral=True
         )
 
 
@@ -188,12 +204,25 @@ class AdminPanel(discord.ui.View):
 
     @discord.ui.button(label="Post Control Panel", style=discord.ButtonStyle.success, emoji="📌")
     async def post_panel(self, interaction: discord.Interaction, _: discord.ui.Button):
-        embed = discord.Embed(
-            title="📌 Post Control Panel",
-            description="Select the channel to post the control panel in.",
-            colour=GOLD,
-        )
-        await interaction.response.send_message(embed=embed, view=PostPanelView(), ephemeral=True)
+        async with interaction.client.db.execute(
+            "SELECT panel_channel_id FROM guild_config WHERE guild_id = ?",
+            (interaction.guild_id,),
+        ) as cur:
+            row = await cur.fetchone()
+
+        channel_id = row[0] if row else None
+        channel    = interaction.guild.get_channel(channel_id) if channel_id else None
+
+        if channel:
+            desc = (
+                f"Panel is currently posted in {channel.mention}.\n"
+                "Click **Repost** to refresh it, or pick a different channel below."
+            )
+        else:
+            desc = "Select the channel to post the control panel in."
+
+        embed = discord.Embed(title="📌 Post Control Panel", description=desc, colour=GOLD)
+        await interaction.response.send_message(embed=embed, view=PostPanelView(channel), ephemeral=True)
 
     @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋", row=1)
     async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):
