@@ -10,16 +10,18 @@ A Discord bot for the GGs OSRS clan. Manages events, Boss/Skill of the Week comp
 A single persistent message posted to a staff channel containing all management tools. Slash commands are entry points only; day-to-day use is entirely button and select-menu driven.
 
 ### Events
-- Create clan events (bingo, tile race, XP gatherings, etc.) via a structured modal with title, overview, start/end times, and free-form details sections (tracked skills, rules, prizes, participation instructions)
-- Scheduled events are created in Discord natively and announced to the events channel via a Components v2 container
-- **30-day events board** — a pinned message in a dedicated channel that auto-updates every 30 minutes with all upcoming events
-- **Reminders** — automatic pings at 24h, 1h, and 10 minutes before each event starts
+- Create clan events (bingo, tile race, XP gatherings, etc.) via a structured modal — title, overview, start/end times, and a free-form details section for tracked skills, rules, prizes, and participation info
+- Discord Scheduled Events created natively alongside the announcement
+- **30-day events board** — reposts to the bottom of the channel every 30 minutes and on every event change, so it always appears as the latest message
+- **Reminders** — automatic pings at 24h, 1h, and 10 minutes before each event starts (non-overlapping, only the appropriate reminder fires at each interval)
 
 ### Boss of the Week / Skill of the Week
-- **Fully automated** — every Monday at midnight UTC, the bot picks the least-recently-used boss/skill from the rotation pool, creates a WOM competition, and posts the announcement
-- **Confirmation flow** for manual triggers — shows what was picked with options to Confirm, set Custom Dates, Re-roll, or Cancel; warns if the same item was used in the last 14 days
-- **Automatic results** — a loop runs every 30 minutes and posts final standings when a competition ends, so the full Monday cycle (results → new competition) requires no human input
-- **Pool rotation** — all 63 bosses and 25 skills tracked with least-recently-used ordering and per-guild exclusion support
+- **Fully automated** — every Monday at midnight UTC, the bot picks the least-recently-used boss or skill, alternating each week (boss → skill → boss…), creates a WOM competition, and posts the announcement
+- **Discord Scheduled Events** — competitions appear in the server Events tab and on the 30-day board automatically
+- **Announcement lifecycle** — post reads "is coming up!" when created in advance, then automatically updates to "has started!" when the start time arrives
+- **Manual override** — Pick BotW / Pick SotW shows a confirmation step with options to set custom dates, re-roll, or cancel; warns if the same item was used in the last 14 days
+- **Automatic results** — standings fetched from WOM and posted when each competition ends
+- **Pool management** — 67 bosses and 25 skills with least-recently-used rotation; individual items can be excluded per guild via `/pool exclude`
 - WOM and TempleOSRS links included in all competition posts
 
 ### Polls
@@ -33,19 +35,20 @@ A single persistent message posted to a staff channel containing all management 
 
 ### Clan Applications
 - Persistent panel in the applications channel with an **Apply Now** button
-- Two-step modal flow (6 questions across two modals, working around Discord's 5-field limit)
+- Single modal with 5 questions: RS username, time zone, total level, PvM experience, events interest & how they heard about us
 - Duplicate-pending check prevents double submissions
-- Submitted applications appear in the staff review channel as an embed with all answers and submission stats (RS username, timezone, total level, raiding experience, event interest, how they heard about us)
+- Submitted applications appear in the staff review channel with all answers, submission stats, and role pings for the review team
 - Staff review buttons: **Approve** (removes Non-Member role, grants Sapphire role, DMs acceptance message), **Deny** (confirmation step, DMs denial message), **Open Ticket** (creates a linked support ticket for the applicant)
 
 ### Tickets
-- Panel with **Event Ticket** and **Support Ticket** select menu
+- Panel with **Event Ticket** and **Support Ticket** select menu; resets after each submission so the next ticket can be opened immediately
 - On selection, a modal prompts the user to describe their request
 - Creates a private channel (`support-0001`, `event-0002`, etc.) with the user and all mod/admin roles
 - Multiple tickets per user are supported; channel names are sequential per guild
-- **Close** button makes the channel read-only for the user and posts staff controls
-- Staff controls: **Transcript** (full HTML export of the channel saved to the configured log channel), **Open** (reopen), **Delete** (with confirmation)
-- All persistent views are restored on bot restart
+- **Close** button makes the channel read-only for the user and posts staff controls (Transcript / Open / Delete)
+- Transcript — full HTML export saved to the configured log channel
+- Slash commands available inside ticket channels: `/ticket_close`, `/ticket_open`, `/ticket_rename`, `/ticket_add`, `/ticket_remove`, `/ticket_delete`
+- All persistent views restored on bot restart
 
 ### Admin Panel (`/admin`)
 | Section | What you configure |
@@ -69,10 +72,10 @@ A single persistent message posted to a staff channel containing all management 
 ### Installation
 
 ```bash
-git clone https://github.com/daleric/ggs-bot
+git clone https://github.com/daleric-xyz/ggs-bot
 cd ggs-bot
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -103,13 +106,19 @@ TEMPLE_GROUP_ID=2416
 When inviting the bot, ensure it has the following permissions:
 - `Manage Channels` — creates ticket channels
 - `Manage Roles` — grants/removes roles on application approval
+- `Manage Events` — creates Discord Scheduled Events for competitions and events
 - `Send Messages` + `Embed Links` + `Attach Files` — posts panels, announcements, transcripts
 - `Read Message History` — generates ticket transcripts
-- `Create Events` — creates Discord scheduled events
 
 The OAuth2 scope must include both `bot` and `applications.commands`.
 
-### Running
+### Running (Docker — recommended)
+
+```bash
+docker compose up -d --build
+```
+
+### Running (local)
 
 ```bash
 python -m bot.main
@@ -144,6 +153,15 @@ python -m bot.main
 | `/event_cancel <id>` | Cancel a scheduled event by its database ID |
 | `/application_panel` | Post the clan application panel to the configured channel |
 | `/ticket_panel` | Post the ticket panel to the configured channel |
+| `/pool exclude <name>` | Exclude a boss or skill from the weekly rotation (autocomplete) |
+| `/pool include <name>` | Re-add a boss or skill to the rotation |
+| `/pool list` | Show all currently excluded bosses and skills |
+| `/ticket_close` | Close the ticket in the current channel |
+| `/ticket_open` | Reopen a closed ticket |
+| `/ticket_rename <name>` | Rename the ticket channel |
+| `/ticket_add <user>` | Add a user to the ticket |
+| `/ticket_remove <user>` | Remove a user from the ticket |
+| `/ticket_delete` | Delete the ticket channel (with confirmation) |
 
 ---
 
@@ -161,7 +179,7 @@ ggs-bot/
 │   │   ├── events.py            # /events — scheduled events, board, reminders
 │   │   ├── competitions.py      # /competition — BotW/SotW, WOM integration, results loop
 │   │   ├── polls.py             # /poll — button voting, auto-close
-│   │   ├── applications.py      # Apply Now panel, 2-step modal, staff review
+│   │   ├── applications.py      # Apply Now panel, single modal, staff review
 │   │   └── tickets.py           # Ticket panel, private channels, transcripts
 │   ├── integrations/
 │   │   ├── wom.py               # Wise Old Man API client
@@ -172,7 +190,7 @@ ggs-bot/
 │       ├── containers.py        # Components v2 LayoutView builders
 │       └── wiki.py              # OSRS wiki sprite URLs
 ├── data/
-│   ├── bosses.json              # 63 bosses with WOM metric, wiki image, accent colour
+│   ├── bosses.json              # 67 bosses with WOM metric, wiki image, accent colour
 │   └── skills.json              # 25 skills including Sailing
 ├── assets/
 │   └── clan_logo.png            # Clan logo used as panel header thumbnail
@@ -186,7 +204,7 @@ ggs-bot/
 
 All data is stored in a local SQLite database (`data/ggs.db` by default). The bot handles restarts gracefully — all persistent Discord views (panels, poll buttons, ticket controls, application review buttons) are re-registered on startup via `cog_load`. No data is lost when the bot restarts.
 
-Use **Backup DB** in `/admin` to download a timestamped copy of the database at any time. For automated backups, a daily cron job copying the `.db` file to a safe location is recommended.
+Use **Backup DB** in `/admin` to download a timestamped copy of the database at any time.
 
 The database can be inspected while the bot is running using [DB Browser for SQLite](https://sqlitebrowser.org/) or any SQLite-compatible client (SQLite uses WAL mode which allows concurrent reads).
 
@@ -197,18 +215,20 @@ The database can be inspected while the bot is running using [DB Browser for SQL
 The bot runs in a Docker container on a Linux VM, managed with Docker Compose. It starts automatically on boot (`restart: unless-stopped`) and logs to stdout via `docker compose logs`.
 
 ```bash
-# Start
+# Start / rebuild after code changes
 docker compose up -d --build
 
-# Logs
+# Live logs
 docker compose logs -f
-
-# Stop
-docker compose down
 
 # Restart
 docker compose restart
+
+# Stop
+docker compose down
 ```
+
+Logs are capped at 3 × 10 MB files and rotate automatically.
 
 The SQLite database is persisted via a bind mount at `./data/ggs.db` so it survives container rebuilds.
 
