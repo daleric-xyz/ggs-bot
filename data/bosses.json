@@ -36,6 +36,12 @@
     "colour": 2263842
   },
   {
+    "name": "Brutus",
+    "wom_metric": "brutus",
+    "wiki_image": "Brutus.png",
+    "colour": 13152256
+  },
+  {
     "name": "Bryophyta",
     "wom_metric": "bryophyta",
     "wiki_image": "Bryophyta.png",
@@ -162,12 +168,6 @@
     "colour": 2263842
   },
   {
-    "name": "Hueycoatl",
-    "wom_metric": "hueycoatl",
-    "wiki_image": "The_Hueycoatl.png",
-    "colour": 2263842
-  },
-  {
     "name": "K'ril Tsutsaroth",
     "wom_metric": "kril_tsutsaroth",
     "wiki_image": "K%27ril_Tsutsaroth.png",
@@ -252,6 +252,12 @@
     "colour": 8421504
   },
   {
+    "name": "Shellbane Gryphon",
+    "wom_metric": "shellbane_gryphon",
+    "wiki_image": "Shellbane_gryphon.png",
+    "colour": 7049120
+  },
+  {
     "name": "Skotizo",
     "wom_metric": "skotizo",
     "wiki_image": "Skotizo.png",
@@ -304,6 +310,12 @@
     "wom_metric": "nightmare",
     "wiki_image": "The_Nightmare.png",
     "colour": 4915330
+  },
+  {
+    "name": "The Royal Titans",
+    "wom_metric": "the_royal_titans",
+    "wiki_image": "Royal_Titans_logo.png",
+    "colour": 4886745
   },
   {
     "name": "The Whisperer",

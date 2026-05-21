@@ -333,7 +333,7 @@ class Events(commands.Cog):
         )
         await db.commit()
 
-    @tasks.loop(minutes=30)
+    @tasks.loop(hours=24)
     async def board_refresh_loop(self):
         db = self.bot.db
         async with db.execute(
