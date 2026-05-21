@@ -1,7 +1,10 @@
 """Ticket system — private channels, transcript export, close/open/delete controls."""
 import html as html_module
 import io
+import logging
 from datetime import datetime, timezone
+
+log = logging.getLogger("ggs-bot")
 
 import discord
 from discord import app_commands
@@ -408,8 +411,11 @@ class TicketControlsView(discord.ui.View):
                 close_view  = TicketCloseView(self.ticket_id)
                 await welcome_msg.edit(view=close_view)
                 interaction.client.add_view(close_view, message_id=msg_row[0])
-            except discord.NotFound:
-                pass
+                log.info("Re-enabled close button for ticket %s", self.ticket_id)
+            except Exception as e:
+                log.error("Failed to re-enable close button for ticket %s: %s", self.ticket_id, e)
+        else:
+            log.warning("No welcome_message_id stored for ticket %s", self.ticket_id)
 
         await interaction.response.send_message(embed=success(f"Ticket reopened by {interaction.user.mention}."))
 
@@ -502,6 +508,159 @@ class Tickets(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         await channel.send(view=TicketPanelView())
         await interaction.followup.send(embed=success(f"Ticket panel posted to {channel.mention}."), ephemeral=True)
+
+    # ── Ticket management slash commands ─────────────────────────────────────
+
+    async def _get_ticket(self, interaction: discord.Interaction) -> tuple | None:
+        """Return (ticket_id, status) for the ticket in the current channel, or None."""
+        async with interaction.client.db.execute(
+            "SELECT id, status FROM tickets WHERE channel_id = ? AND guild_id = ?",
+            (interaction.channel_id, interaction.guild_id),
+        ) as cur:
+            return await cur.fetchone()
+
+    @app_commands.command(name="ticket_close", description="Close the current ticket")
+    @is_mod()
+    async def ticket_close_cmd(self, interaction: discord.Interaction):
+        row = await self._get_ticket(interaction)
+        if not row or row[1] != "open":
+            await interaction.response.send_message(embed=error("No open ticket in this channel."), ephemeral=True)
+            return
+        ticket_id = row[0]
+
+        async with interaction.client.db.execute(
+            "SELECT user_id, welcome_message_id FROM tickets WHERE id = ?", (ticket_id,)
+        ) as cur:
+            t = await cur.fetchone()
+
+        user = interaction.guild.get_member(t[0]) if t else None
+        if user:
+            try:
+                await interaction.channel.set_permissions(user, send_messages=False, view_channel=True, read_message_history=True)
+            except discord.Forbidden:
+                pass
+
+        await interaction.client.db.execute(
+            "UPDATE tickets SET status = 'closed', closed_by = ?, closed_at = unixepoch() WHERE id = ?",
+            (interaction.user.id, ticket_id),
+        )
+        await interaction.client.db.commit()
+
+        if t and t[1]:
+            try:
+                msg = await interaction.channel.fetch_message(t[1])
+                cv  = TicketCloseView(ticket_id)
+                for child in cv.children:
+                    child.disabled = True
+                await msg.edit(view=cv)
+            except Exception:
+                pass
+
+        await interaction.response.send_message(embed=discord.Embed(
+            description=f"🔒 Ticket closed by {interaction.user.mention}.", colour=0xED4245
+        ))
+        controls_view = TicketControlsView(ticket_id)
+        ctrl_msg = await interaction.channel.send(
+            embed=discord.Embed(title="Staff Controls", description="Use the buttons below to manage this ticket.", colour=GOLD),
+            view=controls_view,
+        )
+        interaction.client.add_view(controls_view, message_id=ctrl_msg.id)
+        await interaction.client.db.execute(
+            "UPDATE tickets SET controls_message_id = ? WHERE id = ?", (ctrl_msg.id, ticket_id)
+        )
+        await interaction.client.db.commit()
+
+    @app_commands.command(name="ticket_open", description="Reopen the current ticket")
+    @is_mod()
+    async def ticket_open_cmd(self, interaction: discord.Interaction):
+        row = await self._get_ticket(interaction)
+        if not row or row[1] != "closed":
+            await interaction.response.send_message(embed=error("No closed ticket in this channel."), ephemeral=True)
+            return
+        ticket_id = row[0]
+
+        async with interaction.client.db.execute(
+            "SELECT user_id, welcome_message_id FROM tickets WHERE id = ?", (ticket_id,)
+        ) as cur:
+            t = await cur.fetchone()
+
+        user = interaction.guild.get_member(t[0]) if t else None
+        if user:
+            try:
+                await interaction.channel.set_permissions(user, send_messages=True, view_channel=True, read_message_history=True)
+            except discord.Forbidden:
+                pass
+
+        await interaction.client.db.execute(
+            "UPDATE tickets SET status = 'open', closed_by = NULL, closed_at = NULL WHERE id = ?", (ticket_id,)
+        )
+        await interaction.client.db.commit()
+
+        if t and t[1]:
+            try:
+                msg        = await interaction.channel.fetch_message(t[1])
+                close_view = TicketCloseView(ticket_id)
+                await msg.edit(view=close_view)
+                interaction.client.add_view(close_view, message_id=t[1])
+            except Exception as e:
+                log.error("ticket_open_cmd: failed to re-enable close button: %s", e)
+
+        await interaction.response.send_message(embed=success(f"Ticket reopened by {interaction.user.mention}."))
+
+    @app_commands.command(name="ticket_rename", description="Rename the current ticket channel")
+    @is_mod()
+    async def ticket_rename_cmd(self, interaction: discord.Interaction, name: str):
+        row = await self._get_ticket(interaction)
+        if not row:
+            await interaction.response.send_message(embed=error("No ticket in this channel."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await interaction.channel.edit(name=name)
+            await interaction.followup.send(embed=success(f"Channel renamed to **{name}**."), ephemeral=True)
+        except discord.Forbidden:
+            await interaction.followup.send(embed=error("Missing permission to rename this channel."), ephemeral=True)
+
+    @app_commands.command(name="ticket_add", description="Add a user to the current ticket")
+    @is_mod()
+    async def ticket_add_cmd(self, interaction: discord.Interaction, user: discord.Member):
+        row = await self._get_ticket(interaction)
+        if not row:
+            await interaction.response.send_message(embed=error("No ticket in this channel."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await interaction.channel.set_permissions(user, view_channel=True, send_messages=True, read_message_history=True)
+            await interaction.followup.send(embed=success(f"{user.mention} added to ticket."), ephemeral=True)
+        except discord.Forbidden:
+            await interaction.followup.send(embed=error("Missing permission to update channel permissions."), ephemeral=True)
+
+    @app_commands.command(name="ticket_remove", description="Remove a user from the current ticket")
+    @is_mod()
+    async def ticket_remove_cmd(self, interaction: discord.Interaction, user: discord.Member):
+        row = await self._get_ticket(interaction)
+        if not row:
+            await interaction.response.send_message(embed=error("No ticket in this channel."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await interaction.channel.set_permissions(user, overwrite=None)
+            await interaction.followup.send(embed=success(f"{user.mention} removed from ticket."), ephemeral=True)
+        except discord.Forbidden:
+            await interaction.followup.send(embed=error("Missing permission to update channel permissions."), ephemeral=True)
+
+    @app_commands.command(name="ticket_delete", description="Delete the current ticket channel")
+    @is_mod()
+    async def ticket_delete_cmd(self, interaction: discord.Interaction):
+        row = await self._get_ticket(interaction)
+        if not row:
+            await interaction.response.send_message(embed=error("No ticket in this channel."), ephemeral=True)
+            return
+        await interaction.response.send_message(
+            embed=discord.Embed(description="⚠️ Delete this ticket channel? This cannot be undone.", colour=0xED4245),
+            view=_DeleteConfirmView(row[0]),
+            ephemeral=True,
+        )
 
 
 async def setup(bot: commands.Bot):
