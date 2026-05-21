@@ -152,12 +152,14 @@ class ClanManagementPanel(discord.ui.LayoutView):
     async def _on_pick_botw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         from bot.cogs.competitions import BossSelectView
-        await interaction.response.send_message("Choose a boss:", view=BossSelectView(interaction.guild_id), ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send("Choose a boss:", view=BossSelectView(interaction.guild_id), ephemeral=True)
 
     async def _on_pick_sotw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         from bot.cogs.competitions import SkillSelectView
-        await interaction.response.send_message("Choose a skill:", view=SkillSelectView(interaction.guild_id), ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send("Choose a skill:", view=SkillSelectView(interaction.guild_id), ephemeral=True)
 
     async def _on_results(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
