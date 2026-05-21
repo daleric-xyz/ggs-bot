@@ -434,35 +434,13 @@ class CompPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
 
-    @discord.ui.button(label="Auto BotW", style=discord.ButtonStyle.success, emoji="🗡️")
-    async def auto_botw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "boss", BOSSES)
-        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "boss", item["name"])
-        await interaction.followup.send(
-            embed=_confirm_embed("botw", item, recently),
-            view=CompConfirmView("botw", item, interaction.guild_id),
-            ephemeral=True,
-        )
-
-    @discord.ui.button(label="Pick BotW Boss", style=discord.ButtonStyle.primary, emoji="🔍")
+    @discord.ui.button(label="Pick BotW Boss", style=discord.ButtonStyle.success, emoji="🗡️")
     async def pick_botw(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_message(
             "Choose a boss:", view=BossSelectView(interaction.guild_id), ephemeral=True
         )
 
-    @discord.ui.button(label="Auto SotW", style=discord.ButtonStyle.success, emoji="⚔️")
-    async def auto_sotw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "skill", SKILLS)
-        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "skill", item["name"])
-        await interaction.followup.send(
-            embed=_confirm_embed("sotw", item, recently),
-            view=CompConfirmView("sotw", item, interaction.guild_id),
-            ephemeral=True,
-        )
-
-    @discord.ui.button(label="Pick SotW Skill", style=discord.ButtonStyle.primary, emoji="🔍")
+    @discord.ui.button(label="Pick SotW Skill", style=discord.ButtonStyle.success, emoji="⚔️")
     async def pick_sotw(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_message(
             "Choose a skill:", view=SkillSelectView(interaction.guild_id), ephemeral=True

@@ -93,10 +93,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
             ),
             SEP_SM,
             discord.ui.ActionRow(
-                _btn("Auto BotW", S.success, "🗡️", "static:comp:auto_botw", self._on_auto_botw),
-                _btn("Pick BotW", S.primary, "🔍", "static:comp:pick_botw", self._on_pick_botw),
-                _btn("Auto SotW", S.success, "⚔️", "static:comp:auto_sotw", self._on_auto_sotw),
-                _btn("Pick SotW", S.primary, "🔍", "static:comp:pick_sotw", self._on_pick_sotw),
+                _btn("Pick BotW", S.success, "🗡️", "static:comp:pick_botw", self._on_pick_botw),
+                _btn("Pick SotW", S.success, "⚔️", "static:comp:pick_sotw", self._on_pick_sotw),
             ),
             discord.ui.ActionRow(
                 _btn("Results",          S.secondary, "🏆", "static:comp:results", self._on_results),
@@ -151,34 +149,10 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     # ── Competition callbacks ─────────────────────────────────────────────────
 
-    async def _on_auto_botw(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.competitions import _pick_from_pool, BOSSES, _check_recent_use, CompConfirmView, _confirm_embed
-        await interaction.response.defer(ephemeral=True)
-        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "boss", BOSSES)
-        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "boss", item["name"])
-        await interaction.followup.send(
-            embed=_confirm_embed("botw", item, recently),
-            view=CompConfirmView("botw", item, interaction.guild_id),
-            ephemeral=True,
-        )
-
     async def _on_pick_botw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         from bot.cogs.competitions import BossSelectView
         await interaction.response.send_message("Choose a boss:", view=BossSelectView(interaction.guild_id), ephemeral=True)
-
-    async def _on_auto_sotw(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.competitions import _pick_from_pool, SKILLS, _check_recent_use, CompConfirmView, _confirm_embed
-        await interaction.response.defer(ephemeral=True)
-        item     = await _pick_from_pool(interaction.client.db, interaction.guild_id, "skill", SKILLS)
-        recently = await _check_recent_use(interaction.client.db, interaction.guild_id, "skill", item["name"])
-        await interaction.followup.send(
-            embed=_confirm_embed("sotw", item, recently),
-            view=CompConfirmView("sotw", item, interaction.guild_id),
-            ephemeral=True,
-        )
 
     async def _on_pick_sotw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
