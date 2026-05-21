@@ -1,5 +1,6 @@
 """Clan application system — persistent panel, two-step modal, staff review with approve/deny/ticket."""
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from discord.ext import commands
 
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
+
+log = logging.getLogger("ggs-bot")
 
 LOGO_PATH        = Path("assets/clan_logo.png")
 APPLICATION_NAME = "GGs Clan Application"
@@ -193,6 +196,8 @@ class _Modal2(discord.ui.Modal, title="GGs Clan Application (2 of 2)"):
                 await db.execute("UPDATE applications SET review_message_id = ? WHERE id = ?", (msg.id, app_id))
                 await db.commit()
 
+        log.info("Application submitted: user=%s rs_username=%s guild=%s duration=%ds",
+                 interaction.user, answers[0], interaction.guild_id, duration)
         await interaction.response.send_message(
             embed=success("Your application has been submitted! Our team will review it and get back to you soon."),
             ephemeral=True,
@@ -285,6 +290,7 @@ class ApplicationReviewView(discord.ui.View):
         user  = member or await interaction.client.fetch_user(user_id)
         embed = _review_embed(user, answers, submitted_at, duration, status="approved", reviewer=interaction.user)
         self._disable_all()
+        log.info("Application approved: app_id=%s user=%s reviewer=%s", self.app_id, user_id, interaction.user)
         await interaction.response.edit_message(embed=embed, view=self)
 
     async def _deny(self, interaction: discord.Interaction):
@@ -383,6 +389,7 @@ class _DenyConfirmView(discord.ui.View):
         embed = _review_embed(user, answers, submitted_at, duration, status="denied", reviewer=interaction.user)
         self.review_view._disable_all()
         await self.review_message.edit(embed=embed, view=self.review_view)
+        log.info("Application denied: app_id=%s user=%s reviewer=%s", self.app_id, user_id, interaction.user)
         await interaction.followup.send(embed=success("Application denied."), ephemeral=True)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")

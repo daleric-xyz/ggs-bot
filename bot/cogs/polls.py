@@ -1,9 +1,12 @@
 """Poll system — button-based voting with live result embeds."""
 import json
 import asyncio
+import logging
 from datetime import datetime, timezone, timedelta
 
 import discord
+
+log = logging.getLogger("ggs-bot")
 from discord import app_commands
 from discord.ext import commands, tasks
 
@@ -78,6 +81,7 @@ class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
         await db.commit()
 
         interaction.client.add_view(view, message_id=msg.id)
+        log.info("Poll created: id=%s '%s' options=%d (guild=%s)", poll_id, self.question.value.strip(), len(options), interaction.guild_id)
 
 
 class PollVoteView(discord.ui.View):
@@ -266,6 +270,7 @@ async def _close_poll(db, poll_id: int, message: discord.Message) -> None:
 
     await db.execute("UPDATE polls SET is_closed = 1 WHERE id = ?", (poll_id,))
     await db.commit()
+    log.info("Poll closed: id=%s '%s'", poll_id, question)
 
 
 async def _has_mod_perms(interaction: discord.Interaction) -> bool:

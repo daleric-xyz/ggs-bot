@@ -1,7 +1,10 @@
 """Event management — Discord scheduled events, reminders, and the 30-day events board."""
+import logging
 from datetime import datetime, timezone, timedelta
 
 import discord
+
+log = logging.getLogger("ggs-bot")
 from discord import app_commands
 from discord.ext import commands, tasks
 
@@ -217,6 +220,7 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                 await db.commit()
 
         await interaction.client.get_cog("Events").refresh_board(interaction.guild)
+        log.info("Event created: '%s' (guild=%s)", title, interaction.guild_id)
         await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
 
 
@@ -377,8 +381,9 @@ class Events(commands.Cog):
                     await channel.send(embed=reminder(title, start, minutes))
                     await db.execute(f"UPDATE events SET {col} = 1 WHERE id = ?", (event_id,))
                     await db.commit()
-                except Exception:
-                    pass
+                    log.info("Reminder sent: '%s' (%d min) → #%s", title, minutes, channel.name)
+                except Exception as e:
+                    log.error("Failed to send reminder for event %s: %s", event_id, e)
 
     @board_refresh_loop.before_loop
     @reminder_loop.before_loop

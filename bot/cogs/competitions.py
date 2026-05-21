@@ -1,5 +1,6 @@
 """BotW / SotW — auto-scheduler, pool management, WOM integration, results posting."""
 import json
+import logging
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, competition_results, error, success
 from bot.utils.containers import competition_container, results_container
 from bot.utils.wiki import sprite
+
+log = logging.getLogger("ggs-bot")
 
 
 BOSSES: list[dict] = json.loads(Path("data/bosses.json").read_text())
@@ -118,8 +121,9 @@ async def _run_competition(
             )
             wom_id       = data.get("id")
             wom_comp_url = wom.competition_url(wom_id) if wom_id else None
-        except Exception:
-            pass
+            log.info("WOM competition created: %s (id=%s)", item["name"], wom_id)
+        except Exception as e:
+            log.warning("Failed to create WOM competition for %s: %s", item["name"], e)
 
     view = competition_container(
         comp_type, item, start, end,
@@ -152,6 +156,7 @@ async def _run_competition(
     )
     await db.commit()
     await _mark_used(db, guild.id, "boss" if comp_type == "botw" else "skill", item["name"])
+    log.info("%s started: %s — %s to %s (guild=%s)", comp_type.upper(), item["name"], start, end, guild.id)
 
 
 # ── Confirmation flow ──────────────────────────────────────────────────────────
@@ -583,6 +588,7 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
 
     await db.execute("UPDATE events SET results_posted = 1 WHERE id = ?", (event_id,))
     await db.commit()
+    log.info("Results posted for %s event %s (%s) — %d participants", comp_type.upper(), event_id, item_name, len(participants))
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
@@ -639,8 +645,8 @@ class Competitions(commands.Cog):
             if guild:
                 try:
                     await _post_results(self.bot, guild, event_id, comp_type, item_name, wom_id)
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.error("results_loop: failed to post results for event %s: %s", event_id, e)
 
     @tasks.loop(hours=24)
     async def weekly_scheduler(self):
@@ -658,6 +664,7 @@ class Competitions(commands.Cog):
         start = now.replace(minute=0, second=0, microsecond=0)
         end   = start + timedelta(days=7)
 
+        log.info("weekly_scheduler: running for %d guild(s)", len(rows))
         for guild_id, botw_enabled, sotw_enabled in rows:
             guild = self.bot.get_guild(guild_id)
             if not guild:
