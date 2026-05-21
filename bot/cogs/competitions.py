@@ -630,6 +630,72 @@ class Competitions(commands.Cog):
     async def results_cmd(self, interaction: discord.Interaction):
         await _show_results(interaction)
 
+    # ── Pool management ───────────────────────────────────────────────────────
+
+    pool = app_commands.Group(name="pool", description="Manage the BotW/SotW rotation pool")
+
+    @pool.command(name="exclude", description="Exclude a boss or skill from the rotation")
+    @is_mod()
+    async def pool_exclude(self, interaction: discord.Interaction, name: str):
+        pool_type = "boss" if name in _BOSS_MAP else ("skill" if name in _SKILL_MAP else None)
+        if not pool_type:
+            await interaction.response.send_message(embed=error(f"**{name}** not found."), ephemeral=True)
+            return
+        db = interaction.client.db
+        await db.execute(
+            "INSERT INTO competition_pool (guild_id, pool_type, item_name, excluded) VALUES (?, ?, ?, 1) "
+            "ON CONFLICT(guild_id, pool_type, item_name) DO UPDATE SET excluded = 1",
+            (interaction.guild_id, pool_type, name),
+        )
+        await db.commit()
+        log.info("Pool exclude: %s (%s) by %s", name, pool_type, interaction.user)
+        await interaction.response.send_message(embed=success(f"**{name}** excluded from the rotation pool."), ephemeral=True)
+
+    @pool_exclude.autocomplete("name")
+    async def pool_exclude_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        all_items = sorted([b["name"] for b in BOSSES] + [s["name"] for s in SKILLS])
+        return [app_commands.Choice(name=n, value=n) for n in all_items if current.lower() in n.lower()][:25]
+
+    @pool.command(name="include", description="Re-add a boss or skill to the rotation")
+    @is_mod()
+    async def pool_include(self, interaction: discord.Interaction, name: str):
+        pool_type = "boss" if name in _BOSS_MAP else ("skill" if name in _SKILL_MAP else None)
+        if not pool_type:
+            await interaction.response.send_message(embed=error(f"**{name}** not found."), ephemeral=True)
+            return
+        db = interaction.client.db
+        await db.execute(
+            "INSERT INTO competition_pool (guild_id, pool_type, item_name, excluded) VALUES (?, ?, ?, 0) "
+            "ON CONFLICT(guild_id, pool_type, item_name) DO UPDATE SET excluded = 0",
+            (interaction.guild_id, pool_type, name),
+        )
+        await db.commit()
+        log.info("Pool include: %s (%s) by %s", name, pool_type, interaction.user)
+        await interaction.response.send_message(embed=success(f"**{name}** added back to the rotation pool."), ephemeral=True)
+
+    @pool_include.autocomplete("name")
+    async def pool_include_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        all_items = sorted([b["name"] for b in BOSSES] + [s["name"] for s in SKILLS])
+        return [app_commands.Choice(name=n, value=n) for n in all_items if current.lower() in n.lower()][:25]
+
+    @pool.command(name="list", description="Show all excluded bosses and skills")
+    @is_mod()
+    async def pool_list(self, interaction: discord.Interaction):
+        async with interaction.client.db.execute(
+            "SELECT item_name, pool_type FROM competition_pool WHERE guild_id = ? AND excluded = 1 ORDER BY pool_type, item_name",
+            (interaction.guild_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+        embed = discord.Embed(title="🚫 Excluded from Rotation", colour=GOLD)
+        if not rows:
+            embed.description = "Nothing excluded — all bosses and skills are in the pool."
+        else:
+            boss_list  = [r[0] for r in rows if r[1] == "boss"]
+            skill_list = [r[0] for r in rows if r[1] == "skill"]
+            if boss_list:  embed.add_field(name="Bosses", value="\n".join(f"• {b}" for b in boss_list),  inline=False)
+            if skill_list: embed.add_field(name="Skills", value="\n".join(f"• {s}" for s in skill_list), inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
     @tasks.loop(minutes=30)
     async def results_loop(self):
         """Flip 'coming up' announcements to 'has started', and post results when competitions end."""
