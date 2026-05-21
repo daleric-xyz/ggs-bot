@@ -389,6 +389,21 @@ class TicketControlsView(discord.ui.View):
         )
         await interaction.client.db.commit()
 
+        # Re-enable the Close button on the welcome message
+        async with interaction.client.db.execute(
+            "SELECT welcome_message_id FROM tickets WHERE id = ?", (self.ticket_id,)
+        ) as cur:
+            msg_row = await cur.fetchone()
+
+        if msg_row and msg_row[0]:
+            try:
+                welcome_msg = await interaction.channel.fetch_message(msg_row[0])
+                close_view  = TicketCloseView(self.ticket_id)
+                await welcome_msg.edit(view=close_view)
+                interaction.client.add_view(close_view, message_id=msg_row[0])
+            except discord.NotFound:
+                pass
+
         await interaction.response.send_message(embed=success(f"Ticket reopened by {interaction.user.mention}."))
 
     async def _delete(self, interaction: discord.Interaction):
