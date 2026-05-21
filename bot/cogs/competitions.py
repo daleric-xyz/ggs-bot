@@ -363,8 +363,10 @@ class BossSearchModal(discord.ui.Modal, title="Pick Boss of the Week"):
         self.guild_id = guild_id
 
     async def on_submit(self, interaction: discord.Interaction):
+        if not await check_is_mod(interaction):
+            await interaction.response.send_message(embed=error("Mod access required."), ephemeral=True)
+            return
         query   = self.name.value.strip().lower()
-        # Exact match first, then partial
         matches = [b for b in BOSSES if b["name"].lower() == query] or \
                   [b for b in BOSSES if query in b["name"].lower()]
         if not matches:
@@ -373,11 +375,10 @@ class BossSearchModal(discord.ui.Modal, title="Pick Boss of the Week"):
                 ephemeral=True,
             )
             return
-        item     = matches[0]
+        item  = matches[0]
         recently = await _check_recent_use(interaction.client.db, self.guild_id, "boss", item["name"])
-        hint     = f"-# {len(matches)} match{'es' if len(matches) > 1 else ''} — showing best. Re-search to pick a different one." if len(matches) > 1 else ""
-        embed    = _confirm_embed("botw", item, recently)
-        if hint:
+        embed = _confirm_embed("botw", item, recently)
+        if len(matches) > 1:
             embed.set_footer(text=f"{len(matches)} matches — showing best. Re-search to pick a different one.")
         await interaction.response.send_message(embed=embed, view=CompConfirmView("botw", item, self.guild_id), ephemeral=True)
 
@@ -395,6 +396,9 @@ class SkillSearchModal(discord.ui.Modal, title="Pick Skill of the Week"):
         self.guild_id = guild_id
 
     async def on_submit(self, interaction: discord.Interaction):
+        if not await check_is_mod(interaction):
+            await interaction.response.send_message(embed=error("Mod access required."), ephemeral=True)
+            return
         query   = self.name.value.strip().lower()
         matches = [s for s in SKILLS if s["name"].lower() == query] or \
                   [s for s in SKILLS if query in s["name"].lower()]
@@ -404,9 +408,9 @@ class SkillSearchModal(discord.ui.Modal, title="Pick Skill of the Week"):
                 ephemeral=True,
             )
             return
-        item     = matches[0]
+        item  = matches[0]
         recently = await _check_recent_use(interaction.client.db, self.guild_id, "skill", item["name"])
-        embed    = _confirm_embed("sotw", item, recently)
+        embed = _confirm_embed("sotw", item, recently)
         if len(matches) > 1:
             embed.set_footer(text=f"{len(matches)} matches — showing best. Re-search to pick a different one.")
         await interaction.response.send_message(embed=embed, view=CompConfirmView("sotw", item, self.guild_id), ephemeral=True)
