@@ -19,8 +19,9 @@ log = logging.getLogger("ggs-bot")
 BOSSES: list[dict] = json.loads(Path("data/bosses.json").read_text())
 SKILLS: list[dict] = json.loads(Path("data/skills.json").read_text())
 
-_BOSS_MAP  = {b["name"]: b for b in BOSSES}
-_SKILL_MAP = {s["name"]: s for s in SKILLS}
+_BOSS_MAP   = {b["name"]:      b for b in BOSSES}
+_BOSS_BY_M  = {b["wom_metric"]: b for b in BOSSES}
+_SKILL_MAP  = {s["name"]:      s for s in SKILLS}
 
 _DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]
 
@@ -407,7 +408,7 @@ class BossCategoryView(discord.ui.View):
     def _make_callback(self, metrics: list[str]):
         guild_id = self.guild_id
         async def cb(interaction: discord.Interaction):
-            bosses = sorted([_BOSS_MAP[m] for m in metrics if m in _BOSS_MAP], key=lambda b: b["name"])
+            bosses = sorted([_BOSS_BY_M[m] for m in metrics if m in _BOSS_BY_M], key=lambda b: b["name"])
             view   = discord.ui.View(timeout=60)
             view.add_item(_BossCategorySelect(guild_id, bosses))
             await interaction.response.send_message("Choose a boss:", view=view, ephemeral=True)
