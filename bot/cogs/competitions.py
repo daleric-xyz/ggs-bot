@@ -348,22 +348,94 @@ class PostResultsView(discord.ui.View):
         await interaction.followup.send(embed=success(f"Results posted to {channel.mention}."), ephemeral=True)
 
 
-# ── Boss / Skill select views ──────────────────────────────────────────────────
+# ── Boss / Skill search modals (replaces 25-item select limit) ─────────────────
 
-class BossSelectView(discord.ui.View):
+class BossSearchModal(discord.ui.Modal, title="Pick Boss of the Week"):
+    name = discord.ui.TextInput(
+        label="Boss name",
+        placeholder="e.g. Zulrah, Vorkath, Chambers…",
+        max_length=60,
+    )
+
     def __init__(self, guild_id: int):
-        super().__init__(timeout=60)
-        options = [discord.SelectOption(label=b["name"], value=b["name"]) for b in BOSSES[:25]]
-        self.add_item(BossSelect(guild_id, options))
-
-
-class BossSelect(discord.ui.Select):
-    def __init__(self, guild_id: int, options: list[discord.SelectOption]):
-        super().__init__(placeholder="Choose a boss…", options=options)
+        super().__init__()
         self.guild_id = guild_id
 
-    async def callback(self, interaction: discord.Interaction):
-        item     = _BOSS_MAP[self.values[0]]
+    async def on_submit(self, interaction: discord.Interaction):
+        query   = self.name.value.strip().lower()
+        matches = [b for b in BOSSES if query in b["name"].lower()]
+        if not matches:
+            await interaction.response.send_message(
+                embed=error(f"No boss found matching **{self.name.value}**. Check the spelling and try again."),
+                ephemeral=True,
+            )
+            return
+        item     = matches[0]  # best match (first alphabetical hit)
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, "boss", item["name"])
+        if len(matches) > 1:
+            # Multiple matches — show a select to disambiguate
+            options = [discord.SelectOption(label=b["name"], value=b["name"]) for b in matches[:25]]
+            await interaction.response.send_message(
+                f"Found {len(matches)} matches — pick one:",
+                view=_BossPickView(self.guild_id, options),
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message(
+                embed=_confirm_embed("botw", item, recently),
+                view=CompConfirmView("botw", item, self.guild_id),
+                ephemeral=True,
+            )
+
+
+class SkillSearchModal(discord.ui.Modal, title="Pick Skill of the Week"):
+    name = discord.ui.TextInput(
+        label="Skill name",
+        placeholder="e.g. Fishing, Mining, Sailing…",
+        max_length=40,
+    )
+
+    def __init__(self, guild_id: int):
+        super().__init__()
+        self.guild_id = guild_id
+
+    async def on_submit(self, interaction: discord.Interaction):
+        query   = self.name.value.strip().lower()
+        matches = [s for s in SKILLS if query in s["name"].lower()]
+        if not matches:
+            await interaction.response.send_message(
+                embed=error(f"No skill found matching **{self.name.value}**."),
+                ephemeral=True,
+            )
+            return
+        item     = matches[0]
+        recently = await _check_recent_use(interaction.client.db, self.guild_id, "skill", item["name"])
+        if len(matches) > 1:
+            options = [discord.SelectOption(label=s["name"], value=s["name"]) for s in matches[:25]]
+            await interaction.response.send_message(
+                f"Found {len(matches)} matches — pick one:",
+                view=_SkillPickView(self.guild_id, options),
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message(
+                embed=_confirm_embed("sotw", item, recently),
+                view=CompConfirmView("sotw", item, self.guild_id),
+                ephemeral=True,
+            )
+
+
+class _BossPickView(discord.ui.View):
+    def __init__(self, guild_id: int, options: list[discord.SelectOption]):
+        super().__init__(timeout=60)
+        self.guild_id = guild_id
+        select          = discord.ui.Select(placeholder="Select a boss…", options=options)
+        select.callback = self._on_select
+        self.add_item(select)
+        self._select = select
+
+    async def _on_select(self, interaction: discord.Interaction):
+        item     = _BOSS_MAP[self._select.values[0]]
         recently = await _check_recent_use(interaction.client.db, self.guild_id, "boss", item["name"])
         await interaction.response.send_message(
             embed=_confirm_embed("botw", item, recently),
@@ -372,26 +444,28 @@ class BossSelect(discord.ui.Select):
         )
 
 
-class SkillSelectView(discord.ui.View):
-    def __init__(self, guild_id: int):
-        super().__init__(timeout=60)
-        options = [discord.SelectOption(label=s["name"], value=s["name"]) for s in SKILLS]
-        self.add_item(SkillSelect(guild_id, options))
-
-
-class SkillSelect(discord.ui.Select):
+class _SkillPickView(discord.ui.View):
     def __init__(self, guild_id: int, options: list[discord.SelectOption]):
-        super().__init__(placeholder="Choose a skill…", options=options)
+        super().__init__(timeout=60)
         self.guild_id = guild_id
+        select          = discord.ui.Select(placeholder="Select a skill…", options=options)
+        select.callback = self._on_select
+        self.add_item(select)
+        self._select = select
 
-    async def callback(self, interaction: discord.Interaction):
-        item     = _SKILL_MAP[self.values[0]]
+    async def _on_select(self, interaction: discord.Interaction):
+        item     = _SKILL_MAP[self._select.values[0]]
         recently = await _check_recent_use(interaction.client.db, self.guild_id, "skill", item["name"])
         await interaction.response.send_message(
             embed=_confirm_embed("sotw", item, recently),
             view=CompConfirmView("sotw", item, self.guild_id),
             ephemeral=True,
         )
+
+
+# Keep BossSelectView/SkillSelectView as aliases for any remaining references
+BossSelectView  = BossSearchModal
+SkillSelectView = SkillSearchModal
 
 
 # ── WOM query views ────────────────────────────────────────────────────────────
@@ -480,15 +554,11 @@ class CompPanel(discord.ui.View):
 
     @discord.ui.button(label="Pick BotW Boss", style=discord.ButtonStyle.success, emoji="🗡️")
     async def pick_botw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_message(
-            "Choose a boss:", view=BossSelectView(interaction.guild_id), ephemeral=True
-        )
+        await interaction.response.send_modal(BossSearchModal(interaction.guild_id))
 
     @discord.ui.button(label="Pick SotW Skill", style=discord.ButtonStyle.success, emoji="⚔️")
     async def pick_sotw(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_message(
-            "Choose a skill:", view=SkillSelectView(interaction.guild_id), ephemeral=True
-        )
+        await interaction.response.send_modal(SkillSearchModal(interaction.guild_id))
 
     @discord.ui.button(label="Current Results", style=discord.ButtonStyle.secondary, emoji="🏆", row=1)
     async def results(self, interaction: discord.Interaction, _: discord.ui.Button):
