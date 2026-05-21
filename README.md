@@ -192,6 +192,28 @@ The database can be inspected while the bot is running using [DB Browser for SQL
 
 ---
 
+## Hosting
+
+The bot runs in a Docker container on a Linux VM, managed with Docker Compose. It starts automatically on boot (`restart: unless-stopped`) and logs to stdout via `docker compose logs`.
+
+```bash
+# Start
+docker compose up -d --build
+
+# Logs
+docker compose logs -f
+
+# Stop
+docker compose down
+
+# Restart
+docker compose restart
+```
+
+The SQLite database is persisted via a bind mount at `./data/ggs.db` so it survives container rebuilds.
+
+---
+
 ## WOM integration notes
 
 - **Read operations** (fetching competition standings, group info) require only `WOM_GROUP_ID`
