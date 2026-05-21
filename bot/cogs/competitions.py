@@ -137,20 +137,46 @@ async def _run_competition(
     ) as cur:
         cfg = await cur.fetchone()
 
-    announce_msg_id = None
+    announce_msg_id  = None
+    discord_event_id = None
+
     if cfg and cfg[0]:
         channel = guild.get_channel(cfg[0])
         if channel:
             msg             = await channel.send(view=view)
             announce_msg_id = msg.id
 
+    # Create a Discord Scheduled Event so it appears on the 30-day board
+    label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    noun  = "boss" if comp_type == "botw" else "skill"
+    unit  = "kills" if comp_type == "botw" else "XP"
+    try:
+        disc_event = await guild.create_scheduled_event(
+            name=f"{label} — {item['name']}",
+            description=(
+                f"This week's {noun} is **{item['name']}**. "
+                f"Compete for the most {item['name']} {unit} before the competition ends. "
+                f"Progress is tracked automatically via WOM."
+                + (f"\n\n[Competition Leaderboard]({wom_comp_url})" if wom_comp_url else "")
+            ),
+            start_time=start,
+            end_time=end,
+            entity_type=discord.EntityType.external,
+            entity_metadata=discord.EntityMetadata(location="Wise Old Man"),
+            privacy_level=discord.PrivacyLevel.guild_only,
+        )
+        discord_event_id = disc_event.id
+        log.info("Discord event created for %s: %s", comp_type.upper(), disc_event.id)
+    except Exception as e:
+        log.warning("Failed to create Discord event for %s: %s", item["name"], e)
+
     async with db.execute(
         """
-        INSERT INTO events (guild_id, wom_competition_id, title, event_type, boss_or_skill, start_time, end_time, announcement_message_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO events (guild_id, discord_event_id, wom_competition_id, title, event_type, boss_or_skill, start_time, end_time, announcement_message_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
-            guild.id, wom_id,
+            guild.id, discord_event_id, wom_id,
             f"{item['name']} {'BotW' if comp_type == 'botw' else 'SotW'}",
             comp_type, item["name"],
             int(start.timestamp()), int(end.timestamp()),
