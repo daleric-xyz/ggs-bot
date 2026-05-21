@@ -20,9 +20,8 @@ QUESTIONS = [
     "What is your Runescape username?",
     "What is your time zone?",
     "What is your total level?",
-    "Do you have any raiding experience? If so, which raids?",
-    "What clan events are you interested in?",
-    "How did you hear about us?",
+    "What level of PvM experience do you have?",
+    "What clan events interest you and how did you hear about us?",
 ]
 
 
@@ -99,12 +98,14 @@ class ApplicationPanelView(discord.ui.LayoutView):
         ))
 
     async def _on_apply(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+
         async with interaction.client.db.execute(
             "SELECT id FROM applications WHERE guild_id = ? AND user_id = ? AND status = 'pending'",
             (interaction.guild_id, interaction.user.id),
         ) as cur:
             if await cur.fetchone():
-                await interaction.response.send_message(
+                await interaction.followup.send(
                     embed=error("You already have a pending application — please wait for the team to review it."),
                     ephemeral=True,
                 )
@@ -114,13 +115,13 @@ class ApplicationPanelView(discord.ui.LayoutView):
             title="📋 GGs Clan Application",
             description=(
                 "Are you sure you want to apply to join the GGs clan?\n\n"
-                "You'll be asked **6 short questions** across two steps — "
+                "You'll be asked **5 short questions** — "
                 "our staff team reviews every application personally.\n\n"
                 "-# Click **Cancel** at any time if you change your mind."
             ),
             colour=GOLD,
         )
-        await interaction.response.send_message(embed=embed, view=_ConfirmView(), ephemeral=True)
+        await interaction.followup.send(embed=embed, view=_ConfirmView(), ephemeral=True)
 
 
 # ── Confirmation ───────────────────────────────────────────────────────────────
@@ -132,7 +133,7 @@ class _ConfirmView(discord.ui.View):
     @discord.ui.button(label="Begin Application", style=discord.ButtonStyle.success, emoji="📋")
     async def begin(self, interaction: discord.Interaction, _: discord.ui.Button):
         started_at = int(datetime.now(timezone.utc).timestamp())
-        await interaction.response.send_modal(_Modal1(started_at))
+        await interaction.response.send_modal(_ApplicationModal(started_at))
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")
     async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -141,36 +142,24 @@ class _ConfirmView(discord.ui.View):
         )
 
 
-# ── Two-step modal ─────────────────────────────────────────────────────────────
+# ── Application modal ──────────────────────────────────────────────────────────
 
-class _Modal1(discord.ui.Modal, title="GGs Clan Application (1 of 2)"):
-    q1 = discord.ui.TextInput(label="What is your Runescape username?",  placeholder="e.g. Zezima",    max_length=12)
-    q2 = discord.ui.TextInput(label="What is your time zone?",           placeholder="e.g. GMT, EST",  max_length=50)
-    q3 = discord.ui.TextInput(label="What is your total level?",         placeholder="e.g. 2277",      max_length=10)
+class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
+    q1 = discord.ui.TextInput(label="What is your Runescape username?",                 placeholder="e.g. Zezima",   max_length=12)
+    q2 = discord.ui.TextInput(label="What is your time zone?",                          placeholder="e.g. GMT, EST", max_length=50)
+    q3 = discord.ui.TextInput(label="What is your total level?",                        placeholder="e.g. 2277",     max_length=10)
+    q4 = discord.ui.TextInput(label="What level of PvM experience do you have?",        style=discord.TextStyle.paragraph, max_length=500)
+    q5 = discord.ui.TextInput(label="Events interest & how did you hear about us?",     style=discord.TextStyle.paragraph, max_length=500)
 
     def __init__(self, started_at: int):
         super().__init__()
         self.started_at = started_at
 
     async def on_submit(self, interaction: discord.Interaction):
-        answers_p1 = [self.q1.value.strip(), self.q2.value.strip(), self.q3.value.strip()]
-        await interaction.response.send_modal(_Modal2(self.started_at, answers_p1))
-
-
-class _Modal2(discord.ui.Modal, title="GGs Clan Application (2 of 2)"):
-    q4 = discord.ui.TextInput(label="Raiding experience? If so, which raids?",  style=discord.TextStyle.paragraph, max_length=500)
-    q5 = discord.ui.TextInput(label="What clan events are you interested in?",  style=discord.TextStyle.paragraph, max_length=500)
-    q6 = discord.ui.TextInput(label="How did you hear about us?",               style=discord.TextStyle.paragraph, max_length=300)
-
-    def __init__(self, started_at: int, answers_p1: list[str]):
-        super().__init__()
-        self.started_at  = started_at
-        self.answers_p1  = answers_p1
-
-    async def on_submit(self, interaction: discord.Interaction):
         now      = int(datetime.now(timezone.utc).timestamp())
         duration = now - self.started_at
-        answers  = self.answers_p1 + [self.q4.value.strip(), self.q5.value.strip(), self.q6.value.strip()]
+        answers  = [self.q1.value.strip(), self.q2.value.strip(), self.q3.value.strip(),
+                    self.q4.value.strip(), self.q5.value.strip()]
 
         db = interaction.client.db
         async with db.execute(
