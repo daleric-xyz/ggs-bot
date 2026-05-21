@@ -1,4 +1,7 @@
 """Admin panel — configure channels, roles, and integration settings."""
+from datetime import datetime, timezone
+from pathlib import Path
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -310,6 +313,21 @@ class AdminPanel(discord.ui.View):
 
         embed = discord.Embed(title="📌 Post Control Panel", description=desc, colour=GOLD)
         await interaction.response.send_message(embed=embed, view=PostPanelView(channel), ephemeral=True)
+
+    @discord.ui.button(label="Backup DB", style=discord.ButtonStyle.secondary, emoji="💾", row=1)
+    async def backup_db(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        db_path = Path(interaction.client.config.database_path)
+        if not db_path.exists():
+            await interaction.followup.send(embed=error("Database file not found."), ephemeral=True)
+            return
+        now      = datetime.now(timezone.utc)
+        filename = f"ggs-backup-{now.strftime('%Y%m%d-%H%M%S')}.db"
+        await interaction.followup.send(
+            embed=success(f"Database backup — {now.strftime('%d %b %Y, %H:%M UTC')}"),
+            file=discord.File(str(db_path), filename=filename),
+            ephemeral=True,
+        )
 
     @discord.ui.button(label="Applications & Tickets", style=discord.ButtonStyle.primary, emoji="📋", row=1)
     async def app_ticket(self, interaction: discord.Interaction, _: discord.ui.Button):
