@@ -4,28 +4,35 @@ from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS guild_config (
-    guild_id                 INTEGER PRIMARY KEY,
-    events_channel_id        INTEGER,
-    events_board_channel_id  INTEGER,
-    events_board_message_id  INTEGER,
-    panel_channel_id           INTEGER,
-    panel_header_message_id    INTEGER,
-    panel_events_message_id    INTEGER,
-    panel_comp_message_id      INTEGER,
-    panel_polls_message_id     INTEGER,
-    panel_announce_message_id  INTEGER,
-    announcements_channel_id   INTEGER,
-    reminders_channel_id       INTEGER,
-    mod_role_id              INTEGER,
-    admin_role_id            INTEGER,
-    wom_group_id             INTEGER,
-    temple_group_id          INTEGER,
-    botw_enabled             INTEGER DEFAULT 1,
-    sotw_enabled             INTEGER DEFAULT 1,
-    botw_frequency           TEXT    DEFAULT 'weekly',
-    sotw_frequency           TEXT    DEFAULT 'weekly',
-    botw_day                 INTEGER DEFAULT 0,
-    sotw_day                 INTEGER DEFAULT 0
+    guild_id                        INTEGER PRIMARY KEY,
+    events_channel_id               INTEGER,
+    events_board_channel_id         INTEGER,
+    events_board_message_id         INTEGER,
+    panel_channel_id                INTEGER,
+    panel_header_message_id         INTEGER,
+    panel_events_message_id         INTEGER,
+    panel_comp_message_id           INTEGER,
+    panel_polls_message_id          INTEGER,
+    panel_announce_message_id       INTEGER,
+    announcements_channel_id        INTEGER,
+    reminders_channel_id            INTEGER,
+    mod_role_id                     INTEGER,
+    admin_role_id                   INTEGER,
+    wom_group_id                    INTEGER,
+    temple_group_id                 INTEGER,
+    botw_enabled                    INTEGER DEFAULT 1,
+    sotw_enabled                    INTEGER DEFAULT 1,
+    botw_frequency                  TEXT    DEFAULT 'weekly',
+    sotw_frequency                  TEXT    DEFAULT 'weekly',
+    botw_day                        INTEGER DEFAULT 0,
+    sotw_day                        INTEGER DEFAULT 0,
+    applications_channel_id         INTEGER,
+    applications_review_channel_id  INTEGER,
+    non_member_role_id              INTEGER,
+    member_role_id                  INTEGER,
+    ticket_panel_channel_id         INTEGER,
+    tickets_category_id             INTEGER,
+    ticket_log_channel_id           INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -77,13 +84,58 @@ CREATE TABLE IF NOT EXISTS competition_pool (
     excluded     INTEGER DEFAULT 0,
     UNIQUE(guild_id, pool_type, item_name)
 );
+
+CREATE TABLE IF NOT EXISTS applications (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id          INTEGER NOT NULL,
+    user_id           INTEGER NOT NULL,
+    rs_username       TEXT,
+    answers           TEXT    NOT NULL,
+    status            TEXT    DEFAULT 'pending',
+    review_message_id INTEGER,
+    reviewer_id       INTEGER,
+    submitted_at      INTEGER DEFAULT (unixepoch()),
+    duration_seconds  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS tickets (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id            INTEGER NOT NULL,
+    channel_id          INTEGER NOT NULL,
+    user_id             INTEGER NOT NULL,
+    ticket_type         TEXT    NOT NULL,
+    ticket_number       INTEGER NOT NULL,
+    description         TEXT,
+    status              TEXT    DEFAULT 'open',
+    created_at          INTEGER DEFAULT (unixepoch()),
+    closed_by           INTEGER,
+    closed_at           INTEGER,
+    welcome_message_id  INTEGER,
+    controls_message_id INTEGER
+);
 """
+
+# Applied once to existing databases — silently skipped if the column already exists.
+_MIGRATIONS = [
+    "ALTER TABLE guild_config ADD COLUMN applications_channel_id        INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN applications_review_channel_id INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN non_member_role_id             INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN member_role_id                 INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN ticket_panel_channel_id        INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN tickets_category_id            INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN ticket_log_channel_id          INTEGER",
+]
 
 
 async def init_db(db_path: str) -> None:
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(db_path) as db:
         await db.executescript(SCHEMA)
+        for migration in _MIGRATIONS:
+            try:
+                await db.execute(migration)
+            except Exception:
+                pass  # column already exists
         await db.commit()
 
 

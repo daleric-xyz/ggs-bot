@@ -79,7 +79,7 @@ class AdminChannelView(discord.ui.View):
 # ── Role configuration ────────────────────────────────────────────────────────
 
 class AdminRoleView(discord.ui.View):
-    """Two role selects — each saves immediately when picked."""
+    """Four role selects — each saves immediately when picked."""
 
     def __init__(self):
         super().__init__(timeout=180)
@@ -93,9 +93,7 @@ class AdminRoleView(discord.ui.View):
     async def mod_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
         role = select.values[0]
         await _upsert_config(interaction, {"mod_role_id": role.id})
-        await interaction.response.send_message(
-            embed=success(f"Mod role → {role.mention}"), ephemeral=True
-        )
+        await interaction.response.send_message(embed=success(f"Mod role → {role.mention}"), ephemeral=True)
 
     @discord.ui.select(
         cls=discord.ui.RoleSelect,
@@ -106,9 +104,98 @@ class AdminRoleView(discord.ui.View):
     async def admin_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
         role = select.values[0]
         await _upsert_config(interaction, {"admin_role_id": role.id})
-        await interaction.response.send_message(
-            embed=success(f"Admin role → {role.mention}"), ephemeral=True
-        )
+        await interaction.response.send_message(embed=success(f"Admin role → {role.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect,
+        placeholder="🚫 Non-Member role (removed on application approval)",
+        min_values=1, max_values=1,
+        row=2,
+    )
+    async def non_member_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        role = select.values[0]
+        await _upsert_config(interaction, {"non_member_role_id": role.id})
+        await interaction.response.send_message(embed=success(f"Non-Member role → {role.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect,
+        placeholder="💎 Member role (Sapphire — granted on application approval)",
+        min_values=1, max_values=1,
+        row=3,
+    )
+    async def member_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        role = select.values[0]
+        await _upsert_config(interaction, {"member_role_id": role.id})
+        await interaction.response.send_message(embed=success(f"Member role → {role.mention}"), ephemeral=True)
+
+
+# ── Applications & tickets configuration ──────────────────────────────────────
+
+class AdminAppTicketView(discord.ui.View):
+    """Channel and category selects for the application and ticket systems."""
+
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📋 Applications panel channel (where members click Apply)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=0,
+    )
+    async def applications_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"applications_channel_id": channel.id})
+        await interaction.response.send_message(embed=success(f"Applications panel channel → {channel.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="🔍 Applications review channel (staff only — submitted applications post here)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=1,
+    )
+    async def applications_review_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"applications_review_channel_id": channel.id})
+        await interaction.response.send_message(embed=success(f"Applications review channel → {channel.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="🎫 Ticket panel channel (where members open tickets)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=2,
+    )
+    async def ticket_panel_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"ticket_panel_channel_id": channel.id})
+        await interaction.response.send_message(embed=success(f"Ticket panel channel → {channel.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📄 Ticket transcripts channel (HTML transcripts saved here)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=3,
+    )
+    async def ticket_log_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"ticket_log_channel_id": channel.id})
+        await interaction.response.send_message(embed=success(f"Ticket transcripts channel → {channel.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📁 Ticket channels category (new ticket channels created here)",
+        channel_types=[discord.ChannelType.category],
+        min_values=1, max_values=1,
+        row=4,
+    )
+    async def tickets_category(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        category = select.values[0]
+        await _upsert_config(interaction, {"tickets_category_id": category.id})
+        await interaction.response.send_message(embed=success(f"Tickets category → **{category.name}**"), ephemeral=True)
 
 
 # ── Integrations configuration ────────────────────────────────────────────────
@@ -224,6 +311,15 @@ class AdminPanel(discord.ui.View):
         embed = discord.Embed(title="📌 Post Control Panel", description=desc, colour=GOLD)
         await interaction.response.send_message(embed=embed, view=PostPanelView(channel), ephemeral=True)
 
+    @discord.ui.button(label="Applications & Tickets", style=discord.ButtonStyle.primary, emoji="📋", row=1)
+    async def app_ticket(self, interaction: discord.Interaction, _: discord.ui.Button):
+        embed = discord.Embed(
+            title="📋 Applications & Tickets",
+            description="Configure channels for the application and ticket systems. Selections save immediately.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminAppTicketView(), ephemeral=True)
+
     @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋", row=1)
     async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):
         async with interaction.client.db.execute(
@@ -234,8 +330,11 @@ class AdminPanel(discord.ui.View):
 
         embed = discord.Embed(title="⚙️ Current Config", colour=GOLD)
         if row:
-            skip = {"guild_id", "events_board_message_id", "panel_events_message_id",
-                    "panel_comp_message_id", "panel_polls_message_id"}
+            skip = {
+                "guild_id", "events_board_message_id", "panel_header_message_id",
+                "panel_events_message_id", "panel_comp_message_id",
+                "panel_polls_message_id", "panel_announce_message_id",
+            }
             for k, v in zip(cols, row):
                 if k in skip:
                     continue

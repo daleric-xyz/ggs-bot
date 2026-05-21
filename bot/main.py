@@ -21,6 +21,8 @@ COGS = [
     "bot.cogs.competitions",
     "bot.cogs.polls",
     "bot.cogs.panel",
+    "bot.cogs.applications",
+    "bot.cogs.tickets",
 ]
 
 
