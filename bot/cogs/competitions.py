@@ -865,12 +865,20 @@ class Competitions(commands.Cog):
                 temple_url=temple.group_url() if temple else None,
             )
             try:
-                msg = await channel.fetch_message(msg_id)
-                await msg.edit(view=view)
-                log.info("Flipped competition announcement to 'has started': %s (event %s)", item_name, event_id)
+                old = await channel.fetch_message(msg_id)
+                await old.delete()
+            except (discord.NotFound, discord.HTTPException):
+                pass
+            try:
+                new_msg = await channel.send(view=view)
+                await db.execute(
+                    "UPDATE events SET announcement_message_id = ?, start_notified = 1 WHERE id = ?",
+                    (new_msg.id, event_id),
+                )
+                log.info("Posted 'has started' for %s (event %s)", item_name, event_id)
             except Exception as e:
-                log.error("results_loop: failed to flip start announcement for event %s: %s", event_id, e)
-            await db.execute("UPDATE events SET start_notified = 1 WHERE id = ?", (event_id,))
+                log.error("results_loop: failed to post start announcement for event %s: %s", event_id, e)
+                await db.execute("UPDATE events SET start_notified = 1 WHERE id = ?", (event_id,))
             await db.commit()
 
         # Post results when competitions end

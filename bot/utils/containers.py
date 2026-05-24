@@ -188,19 +188,15 @@ class EventsBoardView(discord.ui.LayoutView):
             ))
         else:
             for i, event in enumerate(upcoming):
-                lines = [
-                    f"**{event.name}**",
-                    f"{discord.utils.format_dt(event.start_time, 'F')}  /  "
-                    f"{discord.utils.format_dt(event.start_time, 'R')}",
-                ]
-                desc = (event.description or "").strip()
-                if desc:
-                    lines += ["", desc]
-                if event.url:
-                    lines += ["", f"[View event]({event.url})"]
-                children.append(discord.ui.TextDisplay("\n".join(lines)))
+                name_part = f"**[{event.name}]({event.url})**" if event.url else f"**{event.name}**"
+                line = (
+                    f"{name_part}\n"
+                    f"{discord.utils.format_dt(event.start_time, 'f')}  /  "
+                    f"{discord.utils.format_dt(event.start_time, 'R')}"
+                )
+                children.append(discord.ui.TextDisplay(line))
                 if i < len(upcoming) - 1:
-                    children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
+                    children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.small))
 
         help_btn          = discord.ui.Button(
             label="Help", style=discord.ButtonStyle.secondary, emoji="❓",
