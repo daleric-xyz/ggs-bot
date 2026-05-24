@@ -175,8 +175,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     async def _on_create_poll(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        from bot.cogs.polls import PollCreateModal
-        await interaction.response.send_modal(PollCreateModal())
+        from bot.cogs.polls import _send_poll_prompt
+        await _send_poll_prompt(interaction)
 
     async def _on_list_polls(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)

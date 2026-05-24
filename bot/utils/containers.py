@@ -157,52 +157,97 @@ def announcement_container(
     return view
 
 
+class EventsBoardView(discord.ui.LayoutView):
+    """Persistent 30-day events board with a Help button."""
+
+    def __init__(self, events: list[discord.ScheduledEvent] | None = None):
+        super().__init__(timeout=None)
+        from datetime import timedelta
+
+        events   = events or []
+        now      = datetime.now(timezone.utc)
+        cutoff   = now + timedelta(days=30)
+        upcoming = sorted(
+            [
+                e for e in events
+                if e.start_time and now <= e.start_time <= cutoff
+                and e.status not in (discord.EventStatus.completed, discord.EventStatus.cancelled)
+            ],
+            key=lambda e: e.start_time,
+        )
+
+        children: list = [
+            discord.ui.TextDisplay("## 📅 Upcoming Events — Next 30 Days"),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
+        ]
+
+        if not upcoming:
+            children.append(discord.ui.TextDisplay(
+                "_No events scheduled in the next 30 days._\n"
+                "Mods can create events from the control panel."
+            ))
+        else:
+            for i, event in enumerate(upcoming):
+                lines = [
+                    f"**{event.name}**",
+                    f"{discord.utils.format_dt(event.start_time, 'F')}  /  "
+                    f"{discord.utils.format_dt(event.start_time, 'R')}",
+                ]
+                desc = (event.description or "").strip()
+                if desc:
+                    lines += ["", desc]
+                if event.url:
+                    lines += ["", f"[View event]({event.url})"]
+                children.append(discord.ui.TextDisplay("\n".join(lines)))
+                if i < len(upcoming) - 1:
+                    children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
+
+        help_btn          = discord.ui.Button(
+            label="Help", style=discord.ButtonStyle.secondary, emoji="❓",
+            custom_id="static:events:board_help",
+        )
+        help_btn.callback = self._on_help
+
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
+            discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
+            discord.ui.ActionRow(help_btn),
+        ]
+
+        self.add_item(discord.ui.Container(*children, accent_colour=GOLD))
+
+    async def _on_help(self, interaction: discord.Interaction):
+        embed = discord.Embed(title="❓ Events & Competitions", colour=GOLD)
+        embed.add_field(
+            name="📅 Clan Events",
+            value=(
+                "Events like bingos, tile races, and XP competitions are posted here by mods.\n"
+                "Click **View event** to RSVP — Discord will notify you when it starts."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="🏆 Boss & Skill of the Week",
+            value=(
+                "Weekly competitions tracked automatically via **Wise Old Man**.\n"
+                "Your kills and XP are counted as long as your RSN is in the clan's WOM group."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="📋 Participation",
+            value=(
+                "• RSVP to events using the **View event** link\n"
+                "• Ensure your RSN is added to the WOM group for competition tracking\n"
+                "• Check the announcements channel for full event details and prizes"
+            ),
+            inline=False,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
 def events_board_container(events: list[discord.ScheduledEvent]) -> discord.ui.LayoutView:
-    from datetime import timezone, timedelta
-
-    now     = datetime.now(timezone.utc)
-    cutoff  = now + timedelta(days=30)
-    upcoming = [
-        e for e in events
-        if e.start_time and now <= e.start_time <= cutoff
-        and e.status not in (discord.EventStatus.completed, discord.EventStatus.cancelled)
-    ]
-    upcoming.sort(key=lambda e: e.start_time)
-
-    view = discord.ui.LayoutView(timeout=None)
-
-    children: list[discord.ui.Item] = [
-        discord.ui.TextDisplay("## 📅 Upcoming Events — Next 30 Days"),
-        discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
-    ]
-
-    if not upcoming:
-        children.append(discord.ui.TextDisplay(
-            "_No events scheduled in the next 30 days._\n"
-            "Mods can create events from the control panel."
-        ))
-    else:
-        for i, event in enumerate(upcoming):
-            start = discord.utils.format_dt(event.start_time, "F")
-            rel   = discord.utils.format_dt(event.start_time, "R")
-            desc  = (event.description or "").strip()
-            body  = f"**{event.name}**\n{start}  /  {rel}"
-            if desc:
-                body += f"\n{desc[:120]}{'…' if len(desc) > 120 else ''}"
-            if event.url:
-                body += f"\n[View event]({event.url})"
-            children.append(discord.ui.TextDisplay(body))
-            if i < len(upcoming) - 1:
-                children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.small))
-
-    children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
-    children.append(discord.ui.TextDisplay(
-        f"-# Last updated {discord.utils.format_dt(now, 'R')}"
-    ))
-
-    container = discord.ui.Container(*children, accent_colour=GOLD)
-    view.add_item(container)
-    return view
+    return EventsBoardView(events)
 
 
 # ── Structured competition / custom event announcement ─────────────────────────

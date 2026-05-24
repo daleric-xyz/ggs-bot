@@ -33,6 +33,10 @@ class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
         max_length=4,
     )
 
+    def __init__(self, channel_id: int):
+        super().__init__()
+        self.channel_id = channel_id
+
     async def on_submit(self, interaction: discord.Interaction):
         options = [o.strip() for o in self.options_input.value.strip().splitlines() if o.strip()]
         if not 2 <= len(options) <= 4:
@@ -41,47 +45,68 @@ class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
             )
             return
 
+        channel = interaction.guild.get_channel(self.channel_id)
+        if not channel:
+            await interaction.response.send_message(embed=error("Poll channel not found."), ephemeral=True)
+            return
+
         try:
             hours = float(self.duration_hours.value.strip())
         except ValueError:
             hours = 24
 
         closes_at = datetime.now(timezone.utc) + timedelta(hours=hours)
+        question  = self.question.value.strip()
 
         db = interaction.client.db
         async with db.execute(
-            """
-            INSERT INTO polls (guild_id, channel_id, question, options, closes_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                interaction.guild_id,
-                interaction.channel_id,
-                self.question.value.strip(),
-                json.dumps(options),
-                int(closes_at.timestamp()),
-            ),
+            "INSERT INTO polls (guild_id, channel_id, question, options, closes_at) VALUES (?, ?, ?, ?, ?)",
+            (interaction.guild_id, channel.id, question, json.dumps(options), int(closes_at.timestamp())),
         ) as cur:
             poll_id = cur.lastrowid
         await db.commit()
 
-        votes: dict[int, int] = {}
-        embed = poll_embed(poll_id, self.question.value.strip(), options, votes)
-        embed.add_field(
-            name="Closes",
-            value=discord.utils.format_dt(closes_at, "R"),
-            inline=False,
-        )
-
+        embed = poll_embed(poll_id, question, options, {})
+        embed.add_field(name="Closes", value=discord.utils.format_dt(closes_at, "R"), inline=False)
         view = PollVoteView(poll_id, options)
-        await interaction.response.send_message(embed=embed, view=view)
 
-        msg = await interaction.original_response()
+        await interaction.response.defer(ephemeral=True)
+        msg = await channel.send(embed=embed, view=view)
+
         await db.execute("UPDATE polls SET message_id = ? WHERE id = ?", (msg.id, poll_id))
         await db.commit()
 
         interaction.client.add_view(view, message_id=msg.id)
-        log.info("Poll created: id=%s '%s' options=%d (guild=%s)", poll_id, self.question.value.strip(), len(options), interaction.guild_id)
+        log.info("Poll created: id=%s '%s' options=%d channel=%s", poll_id, question, len(options), channel.name)
+        await interaction.followup.send(embed=success(f"Poll posted to {channel.mention}."), ephemeral=True)
+
+
+class PollChannelView(discord.ui.View):
+    """Channel picker shown before the poll modal — mirrors the announcement flow."""
+
+    def __init__(self, default_channel_id: int | None):
+        super().__init__(timeout=180)
+        self.channel_id = default_channel_id
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="Override channel (leave blank to use default)",
+        channel_types=[discord.ChannelType.text],
+        min_values=0, max_values=1,
+    )
+    async def override_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        if select.values:
+            self.channel_id = select.values[0].id
+        await interaction.response.defer()
+
+    @discord.ui.button(label="Create Poll", style=discord.ButtonStyle.success, emoji="📊", row=1)
+    async def create(self, interaction: discord.Interaction, _: discord.ui.Button):
+        if not self.channel_id:
+            await interaction.response.send_message(
+                embed=error("No channel configured. Set one in `/admin` → Channels."), ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(PollCreateModal(self.channel_id))
 
 
 class PollVoteView(discord.ui.View):
@@ -163,7 +188,7 @@ class PollsPanel(discord.ui.View):
 
     @discord.ui.button(label="Create Poll", style=discord.ButtonStyle.success, emoji="📊")
     async def create(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(PollCreateModal())
+        await _send_poll_prompt(interaction)
 
     @discord.ui.button(label="List Active Polls", style=discord.ButtonStyle.secondary, emoji="📋")
     async def list_active(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -271,6 +296,26 @@ async def _close_poll(db, poll_id: int, message: discord.Message) -> None:
     await db.execute("UPDATE polls SET is_closed = 1 WHERE id = ?", (poll_id,))
     await db.commit()
     log.info("Poll closed: id=%s '%s'", poll_id, question)
+
+
+async def _send_poll_prompt(interaction: discord.Interaction) -> None:
+    async with interaction.client.db.execute(
+        "SELECT polls_channel_id FROM guild_config WHERE guild_id = ?",
+        (interaction.guild_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    default_id = row[0] if row else None
+    ch  = interaction.guild.get_channel(default_id) if default_id else None
+    desc = (
+        f"Default channel: {ch.mention}" if ch
+        else "⚠️ No default polls channel set — configure one in `/admin` → Channels."
+    )
+    embed = discord.Embed(
+        title="📊 Create Poll",
+        description=desc + "\n\nOptionally override the channel below, then click **Create Poll**.",
+        colour=GOLD,
+    )
+    await interaction.response.send_message(embed=embed, view=PollChannelView(default_id), ephemeral=True)
 
 
 async def _has_mod_perms(interaction: discord.Interaction) -> bool:

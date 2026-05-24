@@ -64,6 +64,20 @@ class AdminChannelView(discord.ui.View):
             embed=success(f"Announcements → {channel.mention}"), ephemeral=True
         )
 
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📊 Polls channel (default channel for new polls)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=3,
+    )
+    async def polls_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"polls_channel_id": channel.id})
+        await interaction.response.send_message(
+            embed=success(f"Polls → {channel.mention}"), ephemeral=True
+        )
+
 
 # ── Role configuration ────────────────────────────────────────────────────────
 
@@ -323,6 +337,108 @@ class AdminPanel(discord.ui.View):
             colour=GOLD,
         )
         await interaction.response.send_message(embed=embed, view=AdminAppTicketView(), ephemeral=True)
+
+    @discord.ui.button(label="Debug", style=discord.ButtonStyle.secondary, emoji="🔍", row=1)
+    async def debug(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+
+        async with interaction.client.db.execute(
+            "SELECT * FROM guild_config WHERE guild_id = ?", (interaction.guild_id,)
+        ) as cur:
+            row  = await cur.fetchone()
+            cols = [d[0] for d in cur.description] if cur.description else []
+
+        if not row:
+            await interaction.followup.send(embed=error("No config found for this server."), ephemeral=True)
+            return
+
+        cfg   = dict(zip(cols, row))
+        guild = interaction.guild
+        me    = guild.me
+
+        embed = discord.Embed(title="🔍 Permission Debug", colour=GOLD)
+        all_ok = True
+
+        # ── Channel checks ────────────────────────────────────────────────────
+        CHANNEL_CHECKS = [
+            ("events_channel_id",              "Events Announcements", ["view_channel", "send_messages", "embed_links", "attach_files"]),
+            ("events_board_channel_id",         "Events Board",        ["view_channel", "send_messages", "embed_links", "manage_messages"]),
+            ("announcements_channel_id",        "Announcements",       ["view_channel", "send_messages", "embed_links"]),
+            ("polls_channel_id",                "Polls",               ["view_channel", "send_messages", "embed_links"]),
+            ("applications_channel_id",         "Applications Panel",  ["view_channel", "send_messages", "embed_links", "attach_files"]),
+            ("applications_review_channel_id",  "App Review",          ["view_channel", "send_messages", "embed_links"]),
+            ("ticket_panel_channel_id",         "Ticket Panel",        ["view_channel", "send_messages", "embed_links", "attach_files"]),
+            ("ticket_log_channel_id",           "Ticket Logs",         ["view_channel", "send_messages", "embed_links", "attach_files"]),
+        ]
+
+        for key, label, perms in CHANNEL_CHECKS:
+            channel_id = cfg.get(key)
+            if not channel_id:
+                embed.add_field(name=f"⚠️ {label}", value="Not configured", inline=True)
+                continue
+            ch = guild.get_channel(int(channel_id))
+            if not ch:
+                embed.add_field(name=f"❌ {label}", value=f"Channel not found\n`{channel_id}`", inline=True)
+                all_ok = False
+                continue
+            bp      = ch.permissions_for(me)
+            missing = [p for p in perms if not getattr(bp, p, False)]
+            if missing:
+                all_ok = False
+                embed.add_field(
+                    name=f"❌ {label}",
+                    value=f"{ch.mention}\nMissing: {', '.join(p.replace('_', ' ').title() for p in missing)}",
+                    inline=True,
+                )
+            else:
+                embed.add_field(name=f"✅ {label}", value=ch.mention, inline=True)
+
+        # ── Ticket category ───────────────────────────────────────────────────
+        cat_id = cfg.get("tickets_category_id")
+        if cat_id:
+            cat = guild.get_channel(int(cat_id))
+            if not cat:
+                embed.add_field(name="❌ Ticket Category", value=f"Not found\n`{cat_id}`", inline=True)
+                all_ok = False
+            else:
+                bp      = cat.permissions_for(me)
+                needed  = ["view_channel", "manage_channels", "send_messages", "embed_links", "manage_messages"]
+                missing = [p for p in needed if not getattr(bp, p, False)]
+                if missing:
+                    all_ok = False
+                    embed.add_field(
+                        name="❌ Ticket Category",
+                        value=f"**{cat.name}**\nMissing: {', '.join(p.replace('_', ' ').title() for p in missing)}",
+                        inline=True,
+                    )
+                else:
+                    embed.add_field(name="✅ Ticket Category", value=f"**{cat.name}**", inline=True)
+        else:
+            embed.add_field(name="⚠️ Ticket Category", value="Not configured", inline=True)
+
+        # ── Role hierarchy checks ─────────────────────────────────────────────
+        bot_top = me.top_role.position
+        for key, label in [("non_member_role_id", "Non-Member Role"), ("member_role_id", "Member Role")]:
+            role_id = cfg.get(key)
+            if not role_id:
+                embed.add_field(name=f"⚠️ {label}", value="Not configured", inline=True)
+                continue
+            role = guild.get_role(int(role_id))
+            if not role:
+                embed.add_field(name=f"❌ {label}", value=f"Role not found\n`{role_id}`", inline=True)
+                all_ok = False
+            elif role.position >= bot_top:
+                all_ok = False
+                embed.add_field(
+                    name=f"❌ {label}",
+                    value=f"{role.mention}\nBot role is too low — move **{me.top_role.name}** above this role",
+                    inline=True,
+                )
+            else:
+                embed.add_field(name=f"✅ {label}", value=role.mention, inline=True)
+
+        embed.set_footer(text="✅ Everything looks good!" if all_ok else "❌ Fix the issues above, then run debug again.")
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋", row=1)
     async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):

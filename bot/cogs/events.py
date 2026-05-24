@@ -10,7 +10,7 @@ from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
-from bot.utils.containers import events_board_container, event_announce_container, rich_event_container
+from bot.utils.containers import EventsBoardView, events_board_container, event_announce_container, rich_event_container
 
 
 _DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]
@@ -247,6 +247,7 @@ class EventsPanel(discord.ui.View):
 class Events(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        bot.add_view(EventsBoardView())
         self.board_refresh_loop.start()
 
     def cog_unload(self):

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS guild_config (
     panel_polls_message_id          INTEGER,
     panel_announce_message_id       INTEGER,
     announcements_channel_id        INTEGER,
+    polls_channel_id                INTEGER,
     reminders_channel_id            INTEGER,
     mod_role_id                     INTEGER,
     admin_role_id                   INTEGER,
@@ -129,6 +130,7 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN ticket_panel_channel_id        INTEGER",
     "ALTER TABLE guild_config ADD COLUMN tickets_category_id            INTEGER",
     "ALTER TABLE guild_config ADD COLUMN ticket_log_channel_id          INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN polls_channel_id               INTEGER",
 ]
 
 
