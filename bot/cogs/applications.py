@@ -419,6 +419,26 @@ class Applications(commands.Cog):
         for app_id, msg_id in rows:
             self.bot.add_view(ApplicationReviewView(app_id), message_id=msg_id)
 
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member) -> None:
+        async with self.bot.db.execute(
+            "SELECT non_member_role_id FROM guild_config WHERE guild_id = ?",
+            (member.guild.id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if not row or not row[0]:
+            return
+        role = member.guild.get_role(row[0])
+        if not role:
+            return
+        try:
+            await member.add_roles(role, reason="Auto-assigned on join")
+            log.info("Assigned non-member role to %s (guild=%s)", member, member.guild.id)
+        except discord.Forbidden:
+            log.warning("Missing permissions to assign non-member role to %s", member)
+        except discord.HTTPException as e:
+            log.error("Failed to assign non-member role to %s: %s", member, e)
+
     @app_commands.command(name="application_panel", description="Post the clan application panel in the configured channel")
     @is_mod()
     async def application_panel_cmd(self, interaction: discord.Interaction):
