@@ -278,6 +278,18 @@ async def _get_votes(db, poll_id: int) -> dict[int, int]:
     return {row[0]: row[1] for row in rows}
 
 
+async def _get_voters(db, poll_id: int) -> dict[int, list[int]]:
+    async with db.execute(
+        "SELECT option_index, user_id FROM poll_votes WHERE poll_id = ? ORDER BY option_index, voted_at",
+        (poll_id,),
+    ) as cur:
+        rows = await cur.fetchall()
+    result: dict[int, list[int]] = {}
+    for option_index, user_id in rows:
+        result.setdefault(option_index, []).append(user_id)
+    return result
+
+
 async def _close_poll(db, poll_id: int, message: discord.Message) -> None:
     async with db.execute(
         "SELECT question, options FROM polls WHERE id = ?", (poll_id,)
@@ -289,8 +301,9 @@ async def _close_poll(db, poll_id: int, message: discord.Message) -> None:
     question, options_json = row
     options = json.loads(options_json)
     votes   = await _get_votes(db, poll_id)
+    voters  = await _get_voters(db, poll_id)
 
-    embed = poll_embed(poll_id, question, options, votes, closed=True)
+    embed = poll_embed(poll_id, question, options, votes, closed=True, voters=voters)
     await message.edit(embed=embed, view=None)
 
     await db.execute("UPDATE polls SET is_closed = 1 WHERE id = ?", (poll_id,))

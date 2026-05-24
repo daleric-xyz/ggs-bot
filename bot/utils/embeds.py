@@ -101,6 +101,7 @@ def poll_embed(
     options: list[str],
     votes: dict[int, int] | None = None,
     closed: bool = False,
+    voters: dict[int, list[int]] | None = None,
 ) -> discord.Embed:
     embed = _base(GREY if closed else GOLD)
     status = "📊 Poll Closed" if closed else "📊 Active Poll"
@@ -112,7 +113,15 @@ def poll_embed(
         count = votes.get(i, 0) if votes else 0
         pct   = (count / total * 100) if total else 0
         bar   = _progress_bar(pct)
-        lines.append(f"**{opt}**\n{bar} {count} vote{'s' if count != 1 else ''} ({pct:.0f}%)")
+        line  = f"**{opt}**\n{bar} {count} vote{'s' if count != 1 else ''} ({pct:.0f}%)"
+        if closed and voters:
+            option_voters = voters.get(i, [])
+            if option_voters:
+                mentions = " ".join(f"<@{uid}>" for uid in option_voters[:15])
+                if len(option_voters) > 15:
+                    mentions += f" +{len(option_voters) - 15} more"
+                line += f"\n-# {mentions}"
+        lines.append(line)
 
     embed.description = "\n\n".join(lines)
     if not closed:
