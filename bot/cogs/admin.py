@@ -360,7 +360,7 @@ class AdminPanel(discord.ui.View):
 class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.ctx_menu = app_commands.ContextMenu(name="✏️ Edit Message", callback=self._edit_message_ctx)
+        self.ctx_menu = app_commands.ContextMenu(name="Edit Message", callback=self._edit_message_ctx)
         bot.tree.add_command(self.ctx_menu)
 
     def cog_unload(self):
