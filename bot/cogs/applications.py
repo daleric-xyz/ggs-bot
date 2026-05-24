@@ -259,14 +259,30 @@ class ApplicationReviewView(discord.ui.View):
             cfg = await cur.fetchone()
 
         member = interaction.guild.get_member(user_id)
-        if member and cfg:
-            nm_role  = interaction.guild.get_role(cfg[0]) if cfg[0] else None
-            mem_role = interaction.guild.get_role(cfg[1]) if cfg[1] else None
+        if not member:
             try:
-                if nm_role:  await member.remove_roles(nm_role,  reason="Clan application approved")
-                if mem_role: await member.add_roles(mem_role,    reason="Clan application approved")
-            except discord.Forbidden:
-                pass
+                member = await interaction.guild.fetch_member(user_id)
+            except discord.NotFound:
+                log.warning("Application approved but member %s not found in guild", user_id)
+
+        if member:
+            if cfg:
+                nm_role  = interaction.guild.get_role(cfg[0]) if cfg[0] else None
+                mem_role = interaction.guild.get_role(cfg[1]) if cfg[1] else None
+                if not nm_role and cfg[0]:
+                    log.warning("Non-member role %s not found in guild", cfg[0])
+                if not mem_role and cfg[1]:
+                    log.warning("Member role %s not found in guild", cfg[1])
+                try:
+                    if nm_role:  await member.remove_roles(nm_role,  reason="Clan application approved")
+                    if mem_role: await member.add_roles(mem_role,    reason="Clan application approved")
+                    log.info("Roles updated for %s: removed=%s added=%s", member, nm_role, mem_role)
+                except discord.Forbidden as e:
+                    log.error("Failed to update roles for %s (check bot role hierarchy / Manage Roles): %s", member, e)
+                except discord.HTTPException as e:
+                    log.error("HTTP error updating roles for %s: %s", member, e)
+            else:
+                log.warning("No guild config — non_member_role_id / member_role_id not configured")
             try:
                 await member.send(embed=discord.Embed(
                     description=(
