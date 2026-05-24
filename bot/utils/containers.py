@@ -291,3 +291,33 @@ def event_announce_container(
     container = discord.ui.Container(*children, accent_colour=GOLD)
     view.add_item(container)
     return view
+
+
+# ── Generic message rebuilder (used by the edit-message context menu) ──────────
+
+def _rebuild_with_text(message: discord.Message, new_text: str) -> discord.ui.LayoutView:
+    """Return a LayoutView with new_text, preserving accent colour and thumbnail from the original."""
+    accent        = GOLD
+    thumbnail_url = None
+
+    for comp in message.components:
+        if hasattr(comp, "accent_colour") and comp.accent_colour:
+            accent = comp.accent_colour
+        for child in getattr(comp, "children", None) or []:
+            accessory = getattr(child, "accessory", None)
+            if accessory is None:
+                continue
+            media = getattr(accessory, "media", None)
+            if media:
+                thumbnail_url = str(media)
+
+    view = discord.ui.LayoutView(timeout=None)
+    if thumbnail_url:
+        body = discord.ui.Section(
+            discord.ui.TextDisplay(new_text),
+            accessory=discord.ui.Thumbnail(media=thumbnail_url),
+        )
+    else:
+        body = discord.ui.TextDisplay(new_text)
+    view.add_item(discord.ui.Container(body, accent_colour=accent))
+    return view

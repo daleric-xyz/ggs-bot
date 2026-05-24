@@ -9,7 +9,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
-from bot.utils.embeds import GOLD, reminder, error, success
+from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import events_board_container, event_announce_container, rich_event_container
 
 
@@ -247,11 +247,9 @@ class EventsPanel(discord.ui.View):
 class Events(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.reminder_loop.start()
         self.board_refresh_loop.start()
 
     def cog_unload(self):
-        self.reminder_loop.cancel()
         self.board_refresh_loop.cancel()
 
     @app_commands.command(name="events", description="Open the events management panel")
@@ -346,48 +344,7 @@ class Events(commands.Cog):
             if guild:
                 await self.refresh_board(guild)
 
-    @tasks.loop(minutes=1)
-    async def reminder_loop(self):
-        now = int(datetime.now(timezone.utc).timestamp())
-        db  = self.bot.db
-
-        # lower/upper bounds prevent all three reminders firing simultaneously
-        # when an event starts very soon (e.g. created with start = now+5min)
-        thresholds = [
-            ("reminder_10m_sent", 10 * 60,   0,        10),      # 0 – 10 min before
-            ("reminder_1h_sent",  60 * 60,   10 * 60,  60),      # 10 min – 1 h before
-            ("reminder_24h_sent", 24 * 3600, 60 * 60,  1440),    # 1 h – 24 h before
-        ]
-
-        for col, upper, lower, minutes in thresholds:
-            async with db.execute(
-                f"""
-                SELECT e.id, e.title, e.start_time, g.reminders_channel_id
-                FROM events e
-                LEFT JOIN guild_config g ON g.guild_id = e.guild_id
-                WHERE e.{col} = 0 AND e.start_time > ? AND e.start_time <= ?
-                """,
-                (now + lower, now + upper),
-            ) as cur:
-                rows = await cur.fetchall()
-
-            for event_id, title, start_ts, channel_id in rows:
-                if not channel_id:
-                    continue
-                channel = self.bot.get_channel(channel_id)
-                if not channel:
-                    continue
-                start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
-                try:
-                    await channel.send(embed=reminder(title, start, minutes))
-                    await db.execute(f"UPDATE events SET {col} = 1 WHERE id = ?", (event_id,))
-                    await db.commit()
-                    log.info("Reminder sent: '%s' (%d min) → #%s", title, minutes, channel.name)
-                except Exception as e:
-                    log.error("Failed to send reminder for event %s: %s", event_id, e)
-
     @board_refresh_loop.before_loop
-    @reminder_loop.before_loop
     async def before_loops(self):
         await self.bot.wait_until_ready()
 

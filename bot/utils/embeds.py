@@ -122,18 +122,6 @@ def poll_embed(
     return embed
 
 
-def reminder(title: str, start: datetime, minutes_until: int) -> discord.Embed:
-    embed = _base(GOLD)
-    embed.title = f"⏰ Reminder: {title}"
-    label = (
-        "10 minutes"  if minutes_until <= 10  else
-        "1 hour"      if minutes_until <= 60  else
-        "24 hours"
-    )
-    embed.description = f"This event starts in **{label}**: {discord.utils.format_dt(start, 'F')}"
-    return embed
-
-
 def error(message: str) -> discord.Embed:
     embed = _base(RED)
     embed.title = "❌ Error"

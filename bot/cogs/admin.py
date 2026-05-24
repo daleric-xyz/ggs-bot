@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.utils.checks import is_mod
+from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
 
 
@@ -52,24 +52,10 @@ class AdminChannelView(discord.ui.View):
 
     @discord.ui.select(
         cls=discord.ui.ChannelSelect,
-        placeholder="⏰ Reminders channel (24h / 1h / 10min pings)",
-        channel_types=[discord.ChannelType.text],
-        min_values=1, max_values=1,
-        row=2,
-    )
-    async def reminders_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
-        channel = select.values[0]
-        await _upsert_config(interaction, {"reminders_channel_id": channel.id})
-        await interaction.response.send_message(
-            embed=success(f"Reminders → {channel.mention}"), ephemeral=True
-        )
-
-    @discord.ui.select(
-        cls=discord.ui.ChannelSelect,
         placeholder="📣 Announcements channel (default for announcements)",
         channel_types=[discord.ChannelType.text],
         min_values=1, max_values=1,
-        row=3,
+        row=2,
     )
     async def announcements_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
         channel = select.values[0]
@@ -374,6 +360,31 @@ class AdminPanel(discord.ui.View):
 class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.ctx_menu = app_commands.ContextMenu(name="✏️ Edit Message", callback=self._edit_message_ctx)
+        bot.tree.add_command(self.ctx_menu)
+
+    def cog_unload(self):
+        self.bot.tree.remove_command(self.ctx_menu.name, type=self.ctx_menu.type)
+
+    async def _edit_message_ctx(self, interaction: discord.Interaction, message: discord.Message):
+        if not await check_is_mod(interaction):
+            await interaction.response.send_message(embed=error("Mod access required."), ephemeral=True)
+            return
+        if message.author.id != interaction.client.user.id:
+            await interaction.response.send_message(embed=error("Can only edit messages posted by this bot."), ephemeral=True)
+            return
+
+        if message.embeds:
+            emb = message.embeds[0]
+            await interaction.response.send_modal(
+                _EditEmbedModal(message, emb.title or "", emb.description or "")
+            )
+            return
+
+        # LayoutView / Components v2 — extract all TextDisplay content
+        texts = [t for t in _extract_text(message.components) if not t.startswith("-#")]
+        current = "\n\n".join(texts)
+        await interaction.response.send_modal(_EditMessageModal(message, current))
 
     @app_commands.command(name="admin", description="Open the clan bot admin panel")
     @is_mod()
@@ -384,6 +395,93 @@ class Admin(commands.Cog):
             colour=GOLD,
         )
         await interaction.response.send_message(embed=embed, view=AdminPanel(), ephemeral=True)
+
+
+# ── Generic message editor ────────────────────────────────────────────────────
+
+def _extract_text(components) -> list[str]:
+    """Recursively pull TextDisplay content strings out of a component tree."""
+    texts = []
+    for comp in components or []:
+        content = getattr(comp, "content", None)
+        if isinstance(content, str):
+            texts.append(content)
+        for attr in ("children", "components", "accessory"):
+            child = getattr(comp, attr, None)
+            if child is None:
+                continue
+            if isinstance(child, list):
+                texts.extend(_extract_text(child))
+            else:
+                texts.extend(_extract_text([child]))
+    return texts
+
+
+class _EditMessageModal(discord.ui.Modal, title="Edit Message"):
+    content = discord.ui.TextInput(
+        label="Content",
+        style=discord.TextStyle.paragraph,
+        max_length=4000,
+        required=True,
+    )
+
+    def __init__(self, target: discord.Message, current: str):
+        super().__init__()
+        self.target = target
+        self.content.default = current[:4000] if current else ""
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        new_text = self.content.value.strip()
+        try:
+            if self.target.embeds:
+                old = self.target.embeds[0]
+                new_embed = old.copy()
+                new_embed.description = new_text
+                await self.target.edit(embeds=[new_embed])
+            else:
+                # LayoutView — rebuild as a simple container preserving the text
+                from bot.utils.containers import _rebuild_with_text
+                view = _rebuild_with_text(self.target, new_text)
+                await self.target.edit(view=view)
+        except discord.Forbidden:
+            await interaction.followup.send(embed=error("Missing permission to edit that message."), ephemeral=True)
+            return
+        except Exception as e:
+            await interaction.followup.send(embed=error(f"Failed to edit: {e}"), ephemeral=True)
+            return
+        await interaction.followup.send(embed=success("Message updated."), ephemeral=True)
+
+
+class _EditEmbedModal(discord.ui.Modal, title="Edit Message"):
+    emb_title = discord.ui.TextInput(label="Title", max_length=256, required=False)
+    emb_body  = discord.ui.TextInput(
+        label="Body",
+        style=discord.TextStyle.paragraph,
+        max_length=4000,
+        required=False,
+    )
+
+    def __init__(self, target: discord.Message, current_title: str, current_body: str):
+        super().__init__()
+        self.target = target
+        self.emb_title.default = current_title[:256] if current_title else ""
+        self.emb_body.default  = current_body[:4000]  if current_body  else ""
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        old = self.target.embeds[0]
+        new_embed = old.copy()
+        if self.emb_title.value:
+            new_embed.title = self.emb_title.value.strip()
+        if self.emb_body.value:
+            new_embed.description = self.emb_body.value.strip()
+        try:
+            await self.target.edit(embeds=[new_embed])
+        except discord.Forbidden:
+            await interaction.followup.send(embed=error("Missing permission to edit that message."), ephemeral=True)
+            return
+        await interaction.followup.send(embed=success("Message updated."), ephemeral=True)
 
 
 async def _upsert_config(interaction: discord.Interaction, updates: dict) -> None:
