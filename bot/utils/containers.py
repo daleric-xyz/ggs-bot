@@ -218,7 +218,7 @@ class EventsBoardView(discord.ui.LayoutView):
             name="📅 Clan Events",
             value=(
                 "Events like bingos, tile races, and XP competitions are posted here by mods.\n"
-                "Click **View event** to RSVP — Discord will notify you when it starts."
+                "Click the **event name** to open it in Discord and RSVP — you'll get a notification when it starts."
             ),
             inline=False,
         )
@@ -226,24 +226,33 @@ class EventsBoardView(discord.ui.LayoutView):
             name="🏆 Boss & Skill of the Week",
             value=(
                 "Weekly competitions tracked automatically via **Wise Old Man**.\n"
-                "Your kills and XP are counted as long as your RSN is in the clan's WOM group."
+                "Your kills and XP are counted as long as your RSN is in the clan's WOM group.\n"
+                "A new post goes out when the competition starts and again when results are in."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="📊 Polls",
+            value=(
+                "Vote using the buttons on each poll. You can change your vote at any time while it's open.\n"
+                "When a poll closes, the full voter breakdown is revealed."
             ),
             inline=False,
         )
         embed.add_field(
             name="🏅 Clan Leaderboard",
             value=(
-                "Points are awarded automatically for BotW/SotW placements, and manually by mods for special events.\n"
-                "**Weekly:** 🥇 10 · 🥈 6 · 🥉 3 pts\n"
-                "**Special Events:** 🥇 25 · 🥈 15 · 🥉 8 · Participated 3 pts"
+                "Points are earned automatically for BotW/SotW placements and manually by mods for special events.\n"
+                "**Weekly BotW/SotW:** 🥇 10 · 🥈 6 · 🥉 3 pts\n"
+                "**Special Events:** points vary by event"
             ),
             inline=False,
         )
         embed.add_field(
-            name="📋 Participation",
+            name="📋 How to participate",
             value=(
-                "• RSVP to events using the event link\n"
-                "• Ensure your RSN is added to the WOM group for competition tracking\n"
+                "• Click an event name to RSVP via Discord\n"
+                "• Ensure your RSN is in the WOM group for automatic competition tracking\n"
                 "• Check the announcements channel for full event details and prizes"
             ),
             inline=False,
