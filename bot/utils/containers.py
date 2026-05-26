@@ -170,7 +170,7 @@ class EventsBoardView(discord.ui.LayoutView):
         upcoming = sorted(
             [
                 e for e in events
-                if e.start_time and now <= e.start_time <= cutoff
+                if e.start_time and e.start_time <= cutoff
                 and e.status not in (discord.EventStatus.completed, discord.EventStatus.cancelled)
             ],
             key=lambda e: e.start_time,
