@@ -725,6 +725,20 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     await db.commit()
     log.info("Results posted for %s event %s (%s) — %d participants", comp_type.upper(), event_id, item_name, len(participants))
 
+    # Auto-award leaderboard points for top 3 (only if they actually gained)
+    from bot.cogs.leaderboard import _award_points, _refresh_leaderboard, WEEKLY_POINTS
+    event_label = f"{'BotW' if comp_type == 'botw' else 'SotW'} — {item_name}"
+    placed = [
+        (i + 1, p) for i, p in enumerate(participants[:3])
+        if p.get("gained", 0) > 0
+    ]
+    for placement, p in placed:
+        pts = WEEKLY_POINTS.get(placement)
+        if pts:
+            await _award_points(db, guild.id, p["username"], event_label, "weekly", placement, pts, None)
+    if placed:
+        await _refresh_leaderboard(bot, guild)
+
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
 

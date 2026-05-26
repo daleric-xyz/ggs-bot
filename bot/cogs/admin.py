@@ -78,6 +78,25 @@ class AdminChannelView(discord.ui.View):
             embed=success(f"Polls → {channel.mention}"), ephemeral=True
         )
 
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="🏅 Leaderboard channel",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=4,
+    )
+    async def leaderboard_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {
+            "leaderboard_channel_id":      channel.id,
+            "leaderboard_info_message_id": None,
+            "leaderboard_message_id":      None,
+        })
+        await interaction.response.send_message(
+            embed=success(f"Leaderboard → {channel.mention}\nUse `/points refresh` to post the initial messages."),
+            ephemeral=True,
+        )
+
 
 # ── Role configuration ────────────────────────────────────────────────────────
 

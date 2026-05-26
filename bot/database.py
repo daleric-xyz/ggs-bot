@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS guild_config (
     member_role_id                  INTEGER,
     ticket_panel_channel_id         INTEGER,
     tickets_category_id             INTEGER,
-    ticket_log_channel_id           INTEGER
+    ticket_log_channel_id           INTEGER,
+    leaderboard_channel_id          INTEGER,
+    leaderboard_info_message_id     INTEGER,
+    leaderboard_message_id          INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -101,6 +104,18 @@ CREATE TABLE IF NOT EXISTS applications (
     duration_seconds  INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS point_awards (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id    INTEGER NOT NULL,
+    rsn         TEXT    NOT NULL,
+    event_name  TEXT    NOT NULL,
+    event_type  TEXT    NOT NULL,
+    placement   INTEGER,
+    points      INTEGER NOT NULL,
+    awarded_at  INTEGER DEFAULT (unixepoch()),
+    awarded_by  INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS tickets (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id            INTEGER NOT NULL,
@@ -131,6 +146,9 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN tickets_category_id            INTEGER",
     "ALTER TABLE guild_config ADD COLUMN ticket_log_channel_id          INTEGER",
     "ALTER TABLE guild_config ADD COLUMN polls_channel_id               INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN leaderboard_channel_id         INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN leaderboard_info_message_id    INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN leaderboard_message_id         INTEGER",
 ]
 
 
