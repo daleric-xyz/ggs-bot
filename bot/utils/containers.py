@@ -137,13 +137,16 @@ def announcement_container(
     title: str,
     body: str,
     author: discord.Member,
+    logo_url: str | None = None,
 ) -> discord.ui.LayoutView:
+    heading = discord.ui.TextDisplay(f"## 📣 {title}")
+    header = (
+        discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url))
+        if logo_url else heading
+    )
     view = discord.ui.LayoutView(timeout=None)
     container = discord.ui.Container(
-        discord.ui.Section(
-            discord.ui.TextDisplay(f"## 📣 {title}"),
-            accessory=discord.ui.Thumbnail(media=sprite(PANEL_ICONS["announce"])),
-        ),
+        header,
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(body),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),

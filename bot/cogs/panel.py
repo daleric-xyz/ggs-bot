@@ -307,9 +307,14 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
             await interaction.response.send_message(embed=error("Channel not found."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        await channel.send(view=announcement_container(
-            self.ann_title.value.strip(), self.body.value.strip(), interaction.user
-        ))
+        view = announcement_container(
+            self.ann_title.value.strip(), self.body.value.strip(), interaction.user,
+            logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
+        )
+        if LOGO_PATH.exists():
+            await channel.send(view=view, file=discord.File(str(LOGO_PATH), filename="clan_logo.png"))
+        else:
+            await channel.send(view=view)
         await interaction.followup.send(embed=success(f"Announcement posted to {channel.mention}."), ephemeral=True)
 
 
