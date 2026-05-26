@@ -68,6 +68,7 @@ async def _get_leaderboard(db, guild_id: int) -> list[tuple]:
         WHERE guild_id = ?
         GROUP BY rsn
         ORDER BY total_points DESC, wins DESC
+        LIMIT 25
         """,
         (guild_id,),
     ) as cur:

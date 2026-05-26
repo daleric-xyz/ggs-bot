@@ -725,12 +725,25 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     await db.commit()
     log.info("Results posted for %s event %s (%s) — %d participants", comp_type.upper(), event_id, item_name, len(participants))
 
-    # Auto-award leaderboard points for top 3 (only if they actually gained)
+    # Auto-award leaderboard points for top 3 (participation threshold applies)
     from bot.cogs.leaderboard import _award_points, _refresh_leaderboard, WEEKLY_POINTS
     event_label = f"{'BotW' if comp_type == 'botw' else 'SotW'} — {item_name}"
+
+    _RAID_METRICS = {
+        "chambers_of_xeric", "chambers_of_xeric_challenge_mode",
+        "theatre_of_blood", "theatre_of_blood_hard_mode",
+        "tombs_of_amascut", "tombs_of_amascut_expert",
+    }
+    if comp_type == "sotw":
+        min_gain = 100_000
+    elif item.get("wom_metric") in _RAID_METRICS:
+        min_gain = 10
+    else:
+        min_gain = 30
+
     placed = [
         (i + 1, p) for i, p in enumerate(participants[:3])
-        if p.get("gained", 0) > 0
+        if p.get("gained", 0) >= min_gain
     ]
     for placement, p in placed:
         pts = WEEKLY_POINTS.get(placement)
