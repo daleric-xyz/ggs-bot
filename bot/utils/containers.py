@@ -371,8 +371,8 @@ def _rebuild_with_text(message: discord.Message, new_text: str) -> discord.ui.La
                 continue
             media = getattr(accessory, "media", None)
             if media:
-                url = str(media)
-                if not url.startswith("attachment://"):
+                url = getattr(media, "url", None) or str(media)
+                if isinstance(url, str) and url.startswith(("https://", "http://")):
                     thumbnail_url = url
 
     view = discord.ui.LayoutView(timeout=None)
