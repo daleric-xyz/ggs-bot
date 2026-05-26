@@ -44,27 +44,6 @@ def _btn(label: str, style: discord.ButtonStyle, emoji: str, custom_id: str, cb)
     return b
 
 
-# ── Award type picker (used by panel leaderboard section) ────────────────────
-
-class _AwardTypeView(discord.ui.View):
-    def __init__(self):
-        super().__init__(timeout=120)
-
-    async def _open_modal(self, interaction: discord.Interaction, event_type: str):
-        from bot.cogs.leaderboard import AwardModal
-        await interaction.response.send_modal(AwardModal(event_type))
-
-    @discord.ui.button(label="Weekly",  style=discord.ButtonStyle.success,   emoji="⚔️")
-    async def weekly(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await self._open_modal(interaction, "weekly")
-
-    @discord.ui.button(label="Special", style=discord.ButtonStyle.primary,   emoji="🎯")
-    async def special(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await self._open_modal(interaction, "special")
-
-    @discord.ui.button(label="Custom",  style=discord.ButtonStyle.secondary, emoji="✏️")
-    async def custom(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await self._open_modal(interaction, "custom")
 
 
 # ── Single combined panel ─────────────────────────────────────────────────────
@@ -244,17 +223,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
 
     async def _on_lb_award(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
-        embed = discord.Embed(
-            title="🏅 Award Points",
-            description=(
-                "Select the event type to open the award form.\n\n"
-                "**Weekly** — BotW/SotW preset tiers (🥇10 🥈6 🥉3 pts)\n"
-                "**Special** — Bingo, tile race, etc. (🥇25 🥈15 🥉8, participated 3 pts)\n"
-                "**Custom** — Set exact points per player manually"
-            ),
-            colour=GOLD,
-        )
-        await interaction.response.send_message(embed=embed, view=_AwardTypeView(), ephemeral=True)
+        from bot.cogs.leaderboard import AddPointsModal
+        await interaction.response.send_modal(AddPointsModal())
 
     async def _on_lb_post(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)

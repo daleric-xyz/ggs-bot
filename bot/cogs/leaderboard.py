@@ -1,4 +1,4 @@
-"""Clan points leaderboard — auto-awarded for weekly competitions, manually for special events."""
+"""Clan points leaderboard — auto-awarded for weekly competitions, manually via /points add."""
 import logging
 from datetime import datetime, timezone
 
@@ -11,8 +11,7 @@ from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
-WEEKLY_POINTS  = {1: 10, 2: 6, 3: 3}
-SPECIAL_POINTS = {1: 25, 2: 15, 3: 8, 0: 3}  # 0 = participation
+WEEKLY_POINTS = {1: 10, 2: 6, 3: 3}
 
 
 # ── Container builders ────────────────────────────────────────────────────────
@@ -25,7 +24,7 @@ def _info_container() -> discord.ui.LayoutView:
             "**⚔️ Weekly BotW / SotW**\n"
             "🥇 1st — **10 pts**  ·  🥈 2nd — **6 pts**  ·  🥉 3rd — **3 pts**\n\n"
             "**🎯 Special Events** *(Bingo, Tile Race, Pub Quiz, Hide & Seek, etc.)*\n"
-            "🥇 1st — **25 pts**  ·  🥈 2nd — **15 pts**  ·  🥉 3rd — **8 pts**  ·  Participated — **3 pts**"
+            "Points awarded by mods — amount varies by event."
         ),
         accent_colour=GOLD,
     ))
@@ -94,8 +93,7 @@ async def _award_points(
         (guild_id, rsn, event_name, event_type, placement, points, awarded_by),
     )
     await db.commit()
-    place_label = {1: "1st", 2: "2nd", 3: "3rd"}.get(placement, "participation")
-    log.info("Points: +%d to %s (%s, %s) — %s", points, rsn, event_type, place_label, event_name)
+    log.info("Points: +%d to %s — %s", points, rsn, event_name)
 
 
 async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
@@ -119,7 +117,7 @@ async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
 
     rows = await _get_leaderboard(db, guild.id)
 
-    # Post info container once; never delete it so it stays pinned at top
+    # Post info container once — stays pinned at top, never deleted
     if not info_msg_id:
         try:
             info_msg    = await channel.send(view=_info_container())
@@ -127,7 +125,7 @@ async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
         except Exception as e:
             log.error("Failed to post leaderboard info container: %s", e)
 
-    # Delete old leaderboard message and repost so it floats to the bottom
+    # Delete old leaderboard and repost so it floats to the bottom
     if lb_msg_id:
         try:
             await (await channel.fetch_message(lb_msg_id)).delete()
@@ -154,126 +152,37 @@ async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
     await db.commit()
 
 
-# ── Award modal & parsing ─────────────────────────────────────────────────────
+# ── Panel award modal (button flow only) ─────────────────────────────────────
 
-def _parse_placements(text: str) -> list[tuple[int | None, str]]:
-    """Parse placement lines into (placement, rsn) pairs.
-
-    Accepted formats:
-        1:RSN   2:RSN   3:RSN   p:RSN
-        1st:RSN 2nd:RSN 3rd:RSN part:RSN
-    """
-    results = []
-    for line in text.strip().splitlines():
-        line = line.strip()
-        if not line or ":" not in line:
-            continue
-        prefix, _, rsn = line.partition(":")
-        rsn    = rsn.strip()
-        prefix = prefix.strip().lower()
-        if not rsn:
-            continue
-        if prefix in ("1", "1st"):
-            results.append((1, rsn))
-        elif prefix in ("2", "2nd"):
-            results.append((2, rsn))
-        elif prefix in ("3", "3rd"):
-            results.append((3, rsn))
-        elif prefix in ("p", "part", "participated", "participation"):
-            results.append((None, rsn))
-    return results
-
-
-def _parse_custom(text: str) -> list[tuple[str, int]]:
-    """Parse custom entries: RSN:points (one per line)."""
-    results = []
-    for line in text.strip().splitlines():
-        line = line.strip()
-        if not line or ":" not in line:
-            continue
-        rsn, _, pts_str = line.rpartition(":")
-        rsn = rsn.strip()
-        try:
-            pts = int(pts_str.strip())
-        except ValueError:
-            continue
-        if rsn and pts > 0:
-            results.append((rsn, pts))
-    return results
-
-
-class AwardModal(discord.ui.Modal, title="Award Points"):
-    def __init__(self, event_type: str):
-        super().__init__()
-        self.event_type = event_type
-
-        self.event_name_input = discord.ui.TextInput(
-            label="Event Name",
-            placeholder="Boss of the Week — Abyssal Sire",
-            max_length=100,
-        )
-        if event_type == "custom":
-            self.placements_input = discord.ui.TextInput(
-                label="Players & Points  (one per line)",
-                style=discord.TextStyle.paragraph,
-                placeholder="4s7:50\nZezima:30\nWoox:15",
-                max_length=500,
-            )
-        else:
-            self.placements_input = discord.ui.TextInput(
-                label="Placements  (one per line)",
-                style=discord.TextStyle.paragraph,
-                placeholder="1:RSN1\n2:RSN2\n3:RSN3\np:RSN4",
-                max_length=500,
-            )
-        self.add_item(self.event_name_input)
-        self.add_item(self.placements_input)
+class AddPointsModal(discord.ui.Modal, title="Add Points"):
+    rsn_input    = discord.ui.TextInput(label="Player RSN", max_length=50)
+    amount_input = discord.ui.TextInput(label="Points", max_length=6, placeholder="10")
+    reason_input = discord.ui.TextInput(
+        label="Reason", max_length=100, required=False,
+        placeholder="Bingo winner, hide & seek 1st, etc."
+    )
 
     async def on_submit(self, interaction: discord.Interaction):
-        etype      = self.event_type
-        event_name = self.event_name_input.value.strip()
-        db         = interaction.client.db
-        awarded: list[str] = []
-
-        if etype == "custom":
-            entries = _parse_custom(self.placements_input.value)
-            if not entries:
-                await interaction.response.send_message(
-                    embed=error("No valid entries found. Use format `RSN:points` per line."),
-                    ephemeral=True,
-                )
-                return
-            for rsn, pts in entries:
-                await _award_points(db, interaction.guild_id, rsn, event_name, "custom", None, pts, interaction.user.id)
-                awarded.append(f"**{rsn}** — {pts} pts")
-        else:
-            point_table = WEEKLY_POINTS if etype == "weekly" else SPECIAL_POINTS
-            entries     = _parse_placements(self.placements_input.value)
-            if not entries:
-                await interaction.response.send_message(
-                    embed=error("No valid entries found. Use format `1:RSN`, `2:RSN`, `p:RSN`."),
-                    ephemeral=True,
-                )
-                return
-            for placement, rsn in entries:
-                if placement is None and etype == "weekly":
-                    continue
-                pts = point_table.get(placement if placement is not None else 0)
-                if pts is None:
-                    continue
-                await _award_points(db, interaction.guild_id, rsn, event_name, etype, placement, pts, interaction.user.id)
-                label = {1: "🥇", 2: "🥈", 3: "🥉"}.get(placement, "Participated")
-                awarded.append(f"{label} **{rsn}** — {pts} pts")
-
-        if not awarded:
-            await interaction.response.send_message(embed=error("No points awarded."), ephemeral=True)
+        try:
+            amount = int(self.amount_input.value.strip())
+        except ValueError:
+            await interaction.response.send_message(embed=error("Points must be a number."), ephemeral=True)
+            return
+        if amount == 0:
+            await interaction.response.send_message(embed=error("Points must be non-zero."), ephemeral=True)
             return
 
+        rsn    = self.rsn_input.value.strip()
+        reason = self.reason_input.value.strip() or "Manual award"
+
+        await _award_points(
+            interaction.client.db, interaction.guild_id,
+            rsn, reason, "manual", None, amount, interaction.user.id,
+        )
         await interaction.response.defer(ephemeral=True)
         await _refresh_leaderboard(interaction.client, interaction.guild)
         await interaction.followup.send(
-            embed=success(f"Points awarded for **{event_name}**:\n" + "\n".join(awarded)),
-            ephemeral=True,
+            embed=success(f"+{amount} pts to **{rsn}** ({reason})."), ephemeral=True
         )
 
 
@@ -285,19 +194,25 @@ class Leaderboard(commands.Cog):
 
     points = app_commands.Group(name="points", description="Manage clan points")
 
-    @points.command(name="award", description="Award points for an event")
-    @app_commands.describe(event_type="Weekly BotW/SotW, Special Event with preset tiers, or Custom (set points per player manually)")
-    @app_commands.choices(event_type=[
-        app_commands.Choice(name="weekly  — BotW / SotW  (🥇10  🥈6  🥉3 pts)", value="weekly"),
-        app_commands.Choice(name="special — Bingo, Tile Race, etc.  (🥇25  🥈15  🥉8  participated 3 pts)", value="special"),
-        app_commands.Choice(name="custom  — set points per player manually  (RSN:points)", value="custom"),
-    ])
+    @points.command(name="add", description="Add points to a player")
+    @app_commands.describe(rsn="Player's RSN", amount="Points to add", reason="Why (optional)")
     @is_mod()
-    async def award(self, interaction: discord.Interaction, event_type: str):
-        await interaction.response.send_modal(AwardModal(event_type))
+    async def add(self, interaction: discord.Interaction, rsn: str, amount: int, reason: str = "Manual award"):
+        if amount == 0:
+            await interaction.response.send_message(embed=error("Points must be non-zero."), ephemeral=True)
+            return
+        await _award_points(
+            interaction.client.db, interaction.guild_id,
+            rsn, reason, "manual", None, amount, interaction.user.id,
+        )
+        await interaction.response.defer(ephemeral=True)
+        await _refresh_leaderboard(interaction.client, interaction.guild)
+        await interaction.followup.send(
+            embed=success(f"+{amount} pts to **{rsn}** ({reason})."), ephemeral=True
+        )
 
-    @points.command(name="remove", description="Remove a points entry by award ID")
-    @app_commands.describe(award_id="Search by RSN or ID to find the entry to remove")
+    @points.command(name="remove", description="Remove a points entry")
+    @app_commands.describe(award_id="Search by RSN or ID to find the entry")
     @is_mod()
     async def remove(self, interaction: discord.Interaction, award_id: int):
         async with interaction.client.db.execute(
@@ -325,8 +240,7 @@ class Leaderboard(commands.Cog):
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[int]]:
         async with interaction.client.db.execute(
-            """SELECT id, rsn, event_name, points FROM point_awards
-               WHERE guild_id = ? ORDER BY awarded_at DESC LIMIT 25""",
+            "SELECT id, rsn, event_name, points FROM point_awards WHERE guild_id = ? ORDER BY awarded_at DESC LIMIT 25",
             (interaction.guild_id,),
         ) as cur:
             rows = await cur.fetchall()
@@ -337,7 +251,8 @@ class Leaderboard(commands.Cog):
                 choices.append(app_commands.Choice(name=label[:100], value=award_id))
         return choices[:25]
 
-    @points.command(name="history", description="Show point award history for a player or the whole clan")
+    @points.command(name="history", description="Show point history for a player or the whole clan")
+    @app_commands.describe(rsn="Leave blank to show all recent awards")
     @is_mod()
     async def history(self, interaction: discord.Interaction, rsn: str | None = None):
         if rsn:
@@ -364,11 +279,11 @@ class Leaderboard(commands.Cog):
         title = f"📋 Awards for {rows[0][1]}" if rsn else "📋 Recent Point Awards"
         embed = discord.Embed(title=title, colour=GOLD)
         for award_id, r, event_name, placement, pts, awarded_at in rows:
-            place_label = {1: "🥇", 2: "🥈", 3: "🥉"}.get(placement, "Participated")
+            place_label = {1: "🥇", 2: "🥈", 3: "🥉"}.get(placement, "")
             ts = discord.utils.format_dt(datetime.fromtimestamp(awarded_at, tz=timezone.utc), "d")
             embed.add_field(
                 name=f"#{award_id} — {r}",
-                value=f"{place_label} {pts} pts · {event_name} · {ts}",
+                value=f"{place_label} {pts} pts · {event_name} · {ts}".strip(),
                 inline=False,
             )
         await interaction.response.send_message(embed=embed, ephemeral=True)
