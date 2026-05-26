@@ -231,9 +231,18 @@ class EventsBoardView(discord.ui.LayoutView):
             inline=False,
         )
         embed.add_field(
+            name="🏅 Clan Leaderboard",
+            value=(
+                "Points are awarded automatically for BotW/SotW placements, and manually by mods for special events.\n"
+                "**Weekly:** 🥇 10 · 🥈 6 · 🥉 3 pts\n"
+                "**Special Events:** 🥇 25 · 🥈 15 · 🥉 8 · Participated 3 pts"
+            ),
+            inline=False,
+        )
+        embed.add_field(
             name="📋 Participation",
             value=(
-                "• RSVP to events using the **View event** link\n"
+                "• RSVP to events using the event link\n"
                 "• Ensure your RSN is added to the WOM group for competition tracking\n"
                 "• Check the announcements channel for full event details and prizes"
             ),

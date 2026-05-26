@@ -184,58 +184,86 @@ def _parse_placements(text: str) -> list[tuple[int | None, str]]:
     return results
 
 
+def _parse_custom(text: str) -> list[tuple[str, int]]:
+    """Parse custom entries: RSN:points (one per line)."""
+    results = []
+    for line in text.strip().splitlines():
+        line = line.strip()
+        if not line or ":" not in line:
+            continue
+        rsn, _, pts_str = line.rpartition(":")
+        rsn = rsn.strip()
+        try:
+            pts = int(pts_str.strip())
+        except ValueError:
+            continue
+        if rsn and pts > 0:
+            results.append((rsn, pts))
+    return results
+
+
 class AwardModal(discord.ui.Modal, title="Award Points"):
-    event_name_input = discord.ui.TextInput(
-        label="Event Name",
-        placeholder="Boss of the Week — Abyssal Sire",
-        max_length=100,
-    )
-    event_type_input = discord.ui.TextInput(
-        label="Event Type  (weekly / special)",
-        placeholder="weekly",
-        max_length=10,
-    )
-    placements_input = discord.ui.TextInput(
-        label="Placements  (one per line)",
-        style=discord.TextStyle.paragraph,
-        placeholder="1:RSN1\n2:RSN2\n3:RSN3\np:RSN4",
-        max_length=500,
-    )
+    def __init__(self, event_type: str):
+        super().__init__()
+        self.event_type = event_type
+
+        self.event_name_input = discord.ui.TextInput(
+            label="Event Name",
+            placeholder="Boss of the Week — Abyssal Sire",
+            max_length=100,
+        )
+        if event_type == "custom":
+            self.placements_input = discord.ui.TextInput(
+                label="Players & Points  (one per line)",
+                style=discord.TextStyle.paragraph,
+                placeholder="4s7:50\nZezima:30\nWoox:15",
+                max_length=500,
+            )
+        else:
+            self.placements_input = discord.ui.TextInput(
+                label="Placements  (one per line)",
+                style=discord.TextStyle.paragraph,
+                placeholder="1:RSN1\n2:RSN2\n3:RSN3\np:RSN4",
+                max_length=500,
+            )
+        self.add_item(self.event_name_input)
+        self.add_item(self.placements_input)
 
     async def on_submit(self, interaction: discord.Interaction):
-        etype = self.event_type_input.value.strip().lower()
-        if etype not in ("weekly", "special"):
-            await interaction.response.send_message(
-                embed=error("Event type must be **weekly** or **special**."), ephemeral=True
-            )
-            return
-
-        point_table = WEEKLY_POINTS if etype == "weekly" else SPECIAL_POINTS
-        entries     = _parse_placements(self.placements_input.value)
-
-        if not entries:
-            await interaction.response.send_message(
-                embed=error("No valid entries found. Use format `1:RSN`, `2:RSN`, `p:RSN`."),
-                ephemeral=True,
-            )
-            return
-
-        db      = interaction.client.db
+        etype      = self.event_type
+        event_name = self.event_name_input.value.strip()
+        db         = interaction.client.db
         awarded: list[str] = []
 
-        for placement, rsn in entries:
-            if placement is None and etype == "weekly":
-                continue  # no participation for weekly
-            pts = point_table.get(placement if placement is not None else 0)
-            if pts is None:
-                continue
-            await _award_points(
-                db, interaction.guild_id, rsn,
-                self.event_name_input.value.strip(), etype,
-                placement, pts, interaction.user.id,
-            )
-            label = {1: "🥇", 2: "🥈", 3: "🥉"}.get(placement, "Participated")
-            awarded.append(f"{label} **{rsn}** — {pts} pts")
+        if etype == "custom":
+            entries = _parse_custom(self.placements_input.value)
+            if not entries:
+                await interaction.response.send_message(
+                    embed=error("No valid entries found. Use format `RSN:points` per line."),
+                    ephemeral=True,
+                )
+                return
+            for rsn, pts in entries:
+                await _award_points(db, interaction.guild_id, rsn, event_name, "custom", None, pts, interaction.user.id)
+                awarded.append(f"**{rsn}** — {pts} pts")
+        else:
+            point_table = WEEKLY_POINTS if etype == "weekly" else SPECIAL_POINTS
+            entries     = _parse_placements(self.placements_input.value)
+            if not entries:
+                await interaction.response.send_message(
+                    embed=error("No valid entries found. Use format `1:RSN`, `2:RSN`, `p:RSN`."),
+                    ephemeral=True,
+                )
+                return
+            for placement, rsn in entries:
+                if placement is None and etype == "weekly":
+                    continue
+                pts = point_table.get(placement if placement is not None else 0)
+                if pts is None:
+                    continue
+                await _award_points(db, interaction.guild_id, rsn, event_name, etype, placement, pts, interaction.user.id)
+                label = {1: "🥇", 2: "🥈", 3: "🥉"}.get(placement, "Participated")
+                awarded.append(f"{label} **{rsn}** — {pts} pts")
 
         if not awarded:
             await interaction.response.send_message(embed=error("No points awarded."), ephemeral=True)
@@ -244,9 +272,7 @@ class AwardModal(discord.ui.Modal, title="Award Points"):
         await interaction.response.defer(ephemeral=True)
         await _refresh_leaderboard(interaction.client, interaction.guild)
         await interaction.followup.send(
-            embed=success(
-                f"Points awarded for **{self.event_name_input.value.strip()}**:\n" + "\n".join(awarded)
-            ),
+            embed=success(f"Points awarded for **{event_name}**:\n" + "\n".join(awarded)),
             ephemeral=True,
         )
 
@@ -260,11 +286,18 @@ class Leaderboard(commands.Cog):
     points = app_commands.Group(name="points", description="Manage clan points")
 
     @points.command(name="award", description="Award points for an event")
+    @app_commands.describe(event_type="Weekly BotW/SotW, Special Event with preset tiers, or Custom (set points per player manually)")
+    @app_commands.choices(event_type=[
+        app_commands.Choice(name="weekly  — BotW / SotW  (🥇10  🥈6  🥉3 pts)", value="weekly"),
+        app_commands.Choice(name="special — Bingo, Tile Race, etc.  (🥇25  🥈15  🥉8  participated 3 pts)", value="special"),
+        app_commands.Choice(name="custom  — set points per player manually  (RSN:points)", value="custom"),
+    ])
     @is_mod()
-    async def award(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(AwardModal())
+    async def award(self, interaction: discord.Interaction, event_type: str):
+        await interaction.response.send_modal(AwardModal(event_type))
 
     @points.command(name="remove", description="Remove a points entry by award ID")
+    @app_commands.describe(award_id="Search by RSN or ID to find the entry to remove")
     @is_mod()
     async def remove(self, interaction: discord.Interaction, award_id: int):
         async with interaction.client.db.execute(
@@ -286,6 +319,23 @@ class Leaderboard(commands.Cog):
             embed=success(f"Removed #{award_id}: {points} pts from **{rsn}** ({event_name})."),
             ephemeral=True,
         )
+
+    @remove.autocomplete("award_id")
+    async def remove_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[int]]:
+        async with interaction.client.db.execute(
+            """SELECT id, rsn, event_name, points FROM point_awards
+               WHERE guild_id = ? ORDER BY awarded_at DESC LIMIT 25""",
+            (interaction.guild_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+        choices = []
+        for award_id, rsn, event_name, pts in rows:
+            if not current or current.lower() in rsn.lower() or current in str(award_id):
+                label = f"#{award_id} {rsn} — {event_name[:50]} ({pts} pts)"
+                choices.append(app_commands.Choice(name=label[:100], value=award_id))
+        return choices[:25]
 
     @points.command(name="history", description="Show point award history for a player or the whole clan")
     @is_mod()
