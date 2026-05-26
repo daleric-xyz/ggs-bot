@@ -44,6 +44,29 @@ def _btn(label: str, style: discord.ButtonStyle, emoji: str, custom_id: str, cb)
     return b
 
 
+# ── Award type picker (used by panel leaderboard section) ────────────────────
+
+class _AwardTypeView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=120)
+
+    async def _open_modal(self, interaction: discord.Interaction, event_type: str):
+        from bot.cogs.leaderboard import AwardModal
+        await interaction.response.send_modal(AwardModal(event_type))
+
+    @discord.ui.button(label="Weekly",  style=discord.ButtonStyle.success,   emoji="⚔️")
+    async def weekly(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await self._open_modal(interaction, "weekly")
+
+    @discord.ui.button(label="Special", style=discord.ButtonStyle.primary,   emoji="🎯")
+    async def special(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await self._open_modal(interaction, "special")
+
+    @discord.ui.button(label="Custom",  style=discord.ButtonStyle.secondary, emoji="✏️")
+    async def custom(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await self._open_modal(interaction, "custom")
+
+
 # ── Single combined panel ─────────────────────────────────────────────────────
 
 class ClanManagementPanel(discord.ui.LayoutView):
@@ -125,6 +148,21 @@ class ClanManagementPanel(discord.ui.LayoutView):
             discord.ui.ActionRow(
                 _btn("Post Announcement", S.success, "📣", "static:announce:post", self._on_announce),
             ),
+            SEP_LG,
+
+            # ── Leaderboard ───────────────────────────────────────────────────
+            discord.ui.TextDisplay(
+                "## 🏅 Leaderboard\n"
+                "Clan points leaderboard. Points are awarded automatically for BotW/SotW top 3, "
+                "and manually for special events (bingo, tile race, etc.).\n"
+                "**Setup:** configure the leaderboard channel in `/admin` → Channels, then click **Post Leaderboard**."
+            ),
+            SEP_SM,
+            discord.ui.ActionRow(
+                _btn("Award Points",      S.success,   "🏅", "static:lb:award",   self._on_lb_award),
+                _btn("Post Leaderboard",  S.secondary, "📤", "static:lb:post",    self._on_lb_post),
+                _btn("Point History",     S.secondary, "📋", "static:lb:history", self._on_lb_history),
+            ),
 
             accent_colour=GOLD,
         ))
@@ -201,6 +239,40 @@ class ClanManagementPanel(discord.ui.LayoutView):
     async def _on_announce(self, interaction: discord.Interaction):
         if not await _is_mod(interaction): return await _deny(interaction)
         await _send_announce_prompt(interaction)
+
+    # ── Leaderboard callbacks ─────────────────────────────────────────────────
+
+    async def _on_lb_award(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction): return await _deny(interaction)
+        embed = discord.Embed(
+            title="🏅 Award Points",
+            description=(
+                "Select the event type to open the award form.\n\n"
+                "**Weekly** — BotW/SotW preset tiers (🥇10 🥈6 🥉3 pts)\n"
+                "**Special** — Bingo, tile race, etc. (🥇25 🥈15 🥉8, participated 3 pts)\n"
+                "**Custom** — Set exact points per player manually"
+            ),
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=_AwardTypeView(), ephemeral=True)
+
+    async def _on_lb_post(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction): return await _deny(interaction)
+        await interaction.response.defer(ephemeral=True)
+        from bot.cogs.leaderboard import _refresh_leaderboard
+        await _refresh_leaderboard(interaction.client, interaction.guild)
+        await interaction.followup.send("Leaderboard posted/refreshed.", ephemeral=True)
+
+    async def _on_lb_history(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction): return await _deny(interaction)
+        from bot.cogs.leaderboard import _get_leaderboard
+        rows = await _get_leaderboard(interaction.client.db, interaction.guild_id)
+        if not rows:
+            return await interaction.response.send_message(embed=error("No points awarded yet."), ephemeral=True)
+        embed = discord.Embed(title="📋 Points Summary", colour=GOLD)
+        for rsn, total, wins in rows[:15]:
+            embed.add_field(name=rsn, value=f"{total} pts · {wins} win{'s' if wins != 1 else ''}", inline=True)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # ── Announcement flow ─────────────────────────────────────────────────────────
