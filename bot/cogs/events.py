@@ -334,6 +334,8 @@ class Events(commands.Cog):
 
     @tasks.loop(hours=24)
     async def board_refresh_loop(self):
+        if self.board_refresh_loop.current_loop == 0:
+            return  # skip the immediate first run on startup
         db = self.bot.db
         async with db.execute(
             "SELECT guild_id FROM guild_config WHERE events_board_channel_id IS NOT NULL"

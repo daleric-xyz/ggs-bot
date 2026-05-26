@@ -161,6 +161,9 @@ class AddPointsModal(discord.ui.Modal, title="Add Points"):
         label="Reason", max_length=100, required=False,
         placeholder="Bingo winner, hide & seek 1st, etc."
     )
+    win_input    = discord.ui.TextInput(
+        label="Count as a win? (yes / no)", max_length=3, default="no"
+    )
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
@@ -172,17 +175,20 @@ class AddPointsModal(discord.ui.Modal, title="Add Points"):
             await interaction.response.send_message(embed=error("Points must be non-zero."), ephemeral=True)
             return
 
-        rsn    = self.rsn_input.value.strip()
-        reason = self.reason_input.value.strip() or "Manual award"
+        rsn       = self.rsn_input.value.strip()
+        reason    = self.reason_input.value.strip() or "Manual award"
+        win       = self.win_input.value.strip().lower() in ("yes", "y", "true", "1")
+        placement = 1 if win else None
 
         await _award_points(
             interaction.client.db, interaction.guild_id,
-            rsn, reason, "manual", None, amount, interaction.user.id,
+            rsn, reason, "manual", placement, amount, interaction.user.id,
         )
         await interaction.response.defer(ephemeral=True)
         await _refresh_leaderboard(interaction.client, interaction.guild)
+        win_note = " (counted as a win)" if win else ""
         await interaction.followup.send(
-            embed=success(f"+{amount} pts to **{rsn}** ({reason})."), ephemeral=True
+            embed=success(f"+{amount} pts to **{rsn}** ({reason}){win_note}."), ephemeral=True
         )
 
 
@@ -195,20 +201,27 @@ class Leaderboard(commands.Cog):
     points = app_commands.Group(name="points", description="Manage clan points")
 
     @points.command(name="add", description="Add points to a player")
-    @app_commands.describe(rsn="Player's RSN", amount="Points to add", reason="Why (optional)")
+    @app_commands.describe(
+        rsn="Player's RSN",
+        amount="Points to add",
+        reason="Why (optional)",
+        win="Count this as a win on the leaderboard (default: no)",
+    )
     @is_mod()
-    async def add(self, interaction: discord.Interaction, rsn: str, amount: int, reason: str = "Manual award"):
+    async def add(self, interaction: discord.Interaction, rsn: str, amount: int, reason: str = "Manual award", win: bool = False):
         if amount == 0:
             await interaction.response.send_message(embed=error("Points must be non-zero."), ephemeral=True)
             return
+        placement = 1 if win else None
         await _award_points(
             interaction.client.db, interaction.guild_id,
-            rsn, reason, "manual", None, amount, interaction.user.id,
+            rsn, reason, "manual", placement, amount, interaction.user.id,
         )
         await interaction.response.defer(ephemeral=True)
         await _refresh_leaderboard(interaction.client, interaction.guild)
+        win_note = " (counted as a win)" if win else ""
         await interaction.followup.send(
-            embed=success(f"+{amount} pts to **{rsn}** ({reason})."), ephemeral=True
+            embed=success(f"+{amount} pts to **{rsn}** ({reason}){win_note}."), ephemeral=True
         )
 
     @points.command(name="remove", description="Remove a points entry")
