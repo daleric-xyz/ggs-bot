@@ -191,7 +191,7 @@ class EventsBoardView(discord.ui.LayoutView):
             ))
         else:
             for i, event in enumerate(upcoming):
-                name_part = f"**[{event.name}]({event.url})**" if event.url else f"**{event.name}**"
+                name_part = f"**{event.name}**"
                 line = (
                     f"{name_part}\n"
                     f"{discord.utils.format_dt(event.start_time, 'f')}  /  "
