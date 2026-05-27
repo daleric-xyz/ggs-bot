@@ -148,12 +148,7 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         style=discord.TextStyle.paragraph,
         max_length=2000,
         required=False,
-        placeholder=(
-            "**📊 Tracked Skills**\n• Farming\n• Fishing\n\n"
-            "**⚖️ Rules**\n• Each skill capped at 500k XP\n\n"
-            "**🏆 Prizes**\n🥇 1st place: ...\n\n"
-            "**📨 How to Participate**\nEnsure WOM XP Updater is installed."
-        ),
+        placeholder="**📊 Tracked Skills**\n**⚖️ Rules**\n**🏆 Prizes**\n**📨 How to Participate**",
     )
 
     async def on_submit(self, interaction: discord.Interaction):
