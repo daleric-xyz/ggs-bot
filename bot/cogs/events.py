@@ -120,6 +120,26 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
         await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
 
 
+class EventPingView(discord.ui.View):
+    """Pre-step before RichEventModal — lets the mod optionally select a role to ping."""
+    def __init__(self):
+        super().__init__(timeout=180)
+        self.ping_role_id: int | None = None
+
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect,
+        placeholder="Ping a role when posting (optional)",
+        min_values=0, max_values=1,
+    )
+    async def pick_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        self.ping_role_id = select.values[0].id if select.values else None
+        await interaction.response.defer()
+
+    @discord.ui.button(label="Continue", style=discord.ButtonStyle.success, emoji="➡️", row=1)
+    async def cont(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(RichEventModal(self.ping_role_id))
+
+
 class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
     """Structured event post matching the multi-section competition announcement format."""
     title_input = discord.ui.TextInput(
@@ -150,6 +170,10 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         required=False,
         placeholder="**📊 Tracked Skills**\n**⚖️ Rules**\n**🏆 Prizes**\n**📨 How to Participate**",
     )
+
+    def __init__(self, ping_role_id: int | None = None):
+        super().__init__()
+        self.ping_role_id = ping_role_id
 
     async def on_submit(self, interaction: discord.Interaction):
         start = _parse_dt(self.start_input.value)
@@ -208,8 +232,9 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         if row and row[0]:
             channel = interaction.guild.get_channel(row[0])
             if channel:
-                view = rich_event_container(title, overview, start, end, details, signup_event_id=event_id)
-                msg  = await channel.send(view=view)
+                view    = rich_event_container(title, overview, start, end, details, signup_event_id=event_id)
+                content = f"<@&{self.ping_role_id}>" if self.ping_role_id else None
+                msg     = await channel.send(content=content, view=view)
                 await db.execute(
                     "UPDATE events SET announcement_message_id = ? WHERE id = ?",
                     (msg.id, event_id),

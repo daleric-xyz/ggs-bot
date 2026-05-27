@@ -152,8 +152,13 @@ class ClanManagementPanel(discord.ui.LayoutView):
     async def _on_create(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
-        from bot.cogs.events import RichEventModal
-        await interaction.response.send_modal(RichEventModal())
+        from bot.cogs.events import EventPingView
+        embed = discord.Embed(
+            title="📅 Create Event",
+            description="Optionally select a role to ping when the event is posted, then click **Continue**.",
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=EventPingView(), ephemeral=True)
 
     async def _on_upcoming(self, interaction: discord.Interaction):
         from bot.utils.containers import events_board_container
@@ -303,7 +308,8 @@ async def _send_announce_prompt(interaction: discord.Interaction) -> None:
 class AnnouncementChannelView(discord.ui.View):
     def __init__(self, default_channel_id: int | None):
         super().__init__(timeout=180)
-        self.channel_id = default_channel_id
+        self.channel_id  = default_channel_id
+        self.ping_role_id: int | None = None
 
     @discord.ui.select(
         cls=discord.ui.ChannelSelect,
@@ -316,23 +322,34 @@ class AnnouncementChannelView(discord.ui.View):
             self.channel_id = select.values[0].id
         await interaction.response.defer()
 
-    @discord.ui.button(label="Write Announcement", style=discord.ButtonStyle.success, emoji="✍️", row=1)
+    @discord.ui.select(
+        cls=discord.ui.RoleSelect,
+        placeholder="Ping a role (optional)",
+        min_values=0, max_values=1,
+        row=1,
+    )
+    async def ping_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
+        self.ping_role_id = select.values[0].id if select.values else None
+        await interaction.response.defer()
+
+    @discord.ui.button(label="Write Announcement", style=discord.ButtonStyle.success, emoji="✍️", row=2)
     async def write(self, interaction: discord.Interaction, _: discord.ui.Button):
         if not self.channel_id:
             await interaction.response.send_message(
                 embed=error("No channel configured. Set one in `/admin` → Channels."), ephemeral=True
             )
             return
-        await interaction.response.send_modal(AnnouncementModal(self.channel_id))
+        await interaction.response.send_modal(AnnouncementModal(self.channel_id, self.ping_role_id))
 
 
 class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
     ann_title = discord.ui.TextInput(label="Title", max_length=100)
     body      = discord.ui.TextInput(label="Body", style=discord.TextStyle.paragraph, max_length=2000)
 
-    def __init__(self, channel_id: int):
+    def __init__(self, channel_id: int, ping_role_id: int | None = None):
         super().__init__()
-        self.channel_id = channel_id
+        self.channel_id   = channel_id
+        self.ping_role_id = ping_role_id
 
     async def on_submit(self, interaction: discord.Interaction):
         channel = interaction.guild.get_channel(self.channel_id)
@@ -340,14 +357,15 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
             await interaction.response.send_message(embed=error("Channel not found."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        view = announcement_container(
+        view    = announcement_container(
             self.ann_title.value.strip(), self.body.value.strip(), interaction.user,
             logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
         )
+        content = f"<@&{self.ping_role_id}>" if self.ping_role_id else None
         if LOGO_PATH.exists():
-            await channel.send(view=view, file=discord.File(str(LOGO_PATH), filename="clan_logo.png"))
+            await channel.send(content=content, view=view, file=discord.File(str(LOGO_PATH), filename="clan_logo.png"))
         else:
-            await channel.send(view=view)
+            await channel.send(content=content, view=view)
         await interaction.followup.send(embed=success(f"Announcement posted to {channel.mention}."), ephemeral=True)
 
 
