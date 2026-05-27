@@ -143,6 +143,12 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 _btn("Post Leaderboard",  S.secondary, "📤", "static:lb:post",    self._on_lb_post),
                 _btn("Point History",     S.secondary, "📋", "static:lb:history", self._on_lb_history),
             ),
+            SEP_LG,
+
+            # ── Help ──────────────────────────────────────────────────────────
+            discord.ui.ActionRow(
+                _btn("Help", S.secondary, "❓", "static:panel:help", self._on_help),
+            ),
 
             accent_colour=GOLD,
         ))
@@ -281,6 +287,82 @@ class ClanManagementPanel(discord.ui.LayoutView):
         for rsn, total, wins in rows[:15]:
             embed.add_field(name=rsn, value=f"{total} pts · {wins} win{'s' if wins != 1 else ''}", inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    async def _on_help(self, interaction: discord.Interaction):
+        embeds = [
+            discord.Embed(
+                title="❓ GGs Bot — Staff Help",
+                description=(
+                    "Quick reference for the clan management panel. "
+                    "All buttons are mod/admin only. Use `/admin` to configure channels, roles, and integrations."
+                ),
+                colour=GOLD,
+            ).add_field(
+                name="📅 Events",
+                value=(
+                    "**Create Event** — opens a form (title, overview, start/end, details). "
+                    "You'll be asked to optionally select a role to ping before the form.\n"
+                    "**Upcoming Events** — shows the next 30 days of events (ephemeral).\n"
+                    "**Refresh Board** — reposts the events board to the bottom of the board channel.\n"
+                    "**Export Signups** — downloads a CSV of signups for the most recent event. "
+                    "Members sign up via the **Sign Up** button on each event announcement.\n"
+                    "Slash: `/signups list [event]` · `/signups export [event]` · `/event_cancel <id>`"
+                ),
+                inline=False,
+            ).add_field(
+                name="🏆 Competitions",
+                value=(
+                    "**Pick BotW / Pick SotW** — choose a boss or skill manually; confirm and optionally set custom dates. "
+                    "The weekly rotation runs automatically every Monday at midnight UTC.\n"
+                    "**Results** — fetch current standings from WOM and optionally post publicly.\n"
+                    "**WOM Competitions** — view active WOM competitions for your group.\n"
+                    "Minimum to qualify for points: 30 kc (boss) · 10 kc (raid) · 100k XP (skill)."
+                ),
+                inline=False,
+            ),
+            discord.Embed(colour=GOLD).add_field(
+                name="📊 Polls",
+                value=(
+                    "**Create Poll** — set a question, 2–4 options, and an optional closing time. "
+                    "Members vote via buttons; votes can be changed while the poll is open.\n"
+                    "**Active Polls** — lists all open polls with their closing times.\n"
+                    "When a poll closes, the full voter breakdown is revealed on the poll message."
+                ),
+                inline=False,
+            ).add_field(
+                name="📣 Announcements",
+                value=(
+                    "**Post Announcement** — select a channel (defaults to the configured announcements channel), "
+                    "optionally pick a role to ping, then write the title and body.\n"
+                    "Slash: `/announce` does the same thing."
+                ),
+                inline=False,
+            ).add_field(
+                name="🏅 Leaderboard",
+                value=(
+                    "**Award Points** — add points to a player (RSN, amount, reason, optional win flag).\n"
+                    "**Post Leaderboard** — posts/refreshes the leaderboard in the configured channel. "
+                    "Run this once after setting the leaderboard channel in `/admin`.\n"
+                    "**Point History** — shows the top 15 players by total points.\n"
+                    "Slash: `/points add` · `/points remove` · `/points history` · `/points refresh`\n"
+                    "Points awarded automatically: 🥇 10 · 🥈 6 · 🥉 3 per weekly BotW/SotW."
+                ),
+                inline=False,
+            ).add_field(
+                name="⚙️ First-time setup",
+                value=(
+                    "1. `/admin` → **Roles** — set Mod, Admin, Non-Member, Member roles\n"
+                    "2. `/admin` → **Channels** — set events, board, announcements, leaderboard channels\n"
+                    "3. `/admin` → **Applications & Tickets** — set application and ticket channels\n"
+                    "4. `/admin` → **Post Control Panel** — post this panel to your staff channel\n"
+                    "5. **Post Leaderboard** — initialise the leaderboard in its channel\n"
+                    "6. `/application_panel` — post the Apply Now button in your applications channel\n"
+                    "7. `/ticket_panel` — post the ticket menu in your tickets channel"
+                ),
+                inline=False,
+            ),
+        ]
+        await interaction.response.send_message(embeds=embeds, ephemeral=True)
 
 
 # ── Announcement flow ─────────────────────────────────────────────────────────
