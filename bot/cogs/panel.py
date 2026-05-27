@@ -96,12 +96,10 @@ class ClanManagementPanel(discord.ui.LayoutView):
             ),
             SEP_SM,
             discord.ui.ActionRow(
-                _btn("Pick BotW", S.success, "🗡️", "static:comp:pick_botw", self._on_pick_botw),
-                _btn("Pick SotW", S.success, "⚔️", "static:comp:pick_sotw", self._on_pick_sotw),
-            ),
-            discord.ui.ActionRow(
-                _btn("Results",          S.secondary, "🏆", "static:comp:results", self._on_results),
-                _btn("WOM Competitions", S.secondary, "📜", "static:comp:wom",     self._on_wom),
+                _btn("Pick BotW",        S.success,   "🗡️", "static:comp:pick_botw", self._on_pick_botw),
+                _btn("Pick SotW",        S.success,   "⚔️", "static:comp:pick_sotw", self._on_pick_sotw),
+                _btn("Results",          S.secondary, "🏆", "static:comp:results",   self._on_results),
+                _btn("WOM Competitions", S.secondary, "📜", "static:comp:wom",       self._on_wom),
             ),
             SEP_LG,
 
@@ -143,7 +141,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 _btn("Post Leaderboard",  S.secondary, "📤", "static:lb:post",    self._on_lb_post),
                 _btn("Point History",     S.secondary, "📋", "static:lb:history", self._on_lb_history),
             ),
-            SEP_LG,
 
             # ── Help ──────────────────────────────────────────────────────────
             discord.ui.ActionRow(
