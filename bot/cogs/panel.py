@@ -83,6 +83,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
                 _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
                 _btn("Refresh Board",   S.secondary, "🔄", "static:events:refresh",  self._on_refresh),
+                _btn("Export Signups",  S.secondary, "📥", "static:events:signups",  self._on_signups),
             ),
             SEP_LG,
 
@@ -163,6 +164,25 @@ class ClanManagementPanel(discord.ui.LayoutView):
         await interaction.response.defer(ephemeral=True)
         await interaction.client.get_cog("Events").refresh_board(interaction.guild)
         await interaction.followup.send("Events board refreshed.", ephemeral=True)
+
+    async def _on_signups(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction): return await _deny(interaction)
+        await interaction.response.defer(ephemeral=True)
+        from bot.cogs.events import _signups_csv
+        db = interaction.client.db
+        async with db.execute(
+            "SELECT id FROM events WHERE guild_id = ? ORDER BY created_at DESC LIMIT 1",
+            (interaction.guild_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if not row:
+            from bot.utils.embeds import error as err
+            await interaction.followup.send(embed=err("No events found."), ephemeral=True)
+            return
+        event_title, csv_file = await _signups_csv(db, interaction.guild_id, row[0])
+        await interaction.followup.send(
+            content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True
+        )
 
     # ── Competition callbacks ─────────────────────────────────────────────────
 

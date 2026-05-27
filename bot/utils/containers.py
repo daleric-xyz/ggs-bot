@@ -275,6 +275,7 @@ def rich_event_container(
     start: datetime,
     end: datetime,
     details: str,
+    signup_event_id: int | None = None,
 ) -> discord.ui.LayoutView:
     """Container for structured event posts.
 
@@ -309,6 +310,16 @@ def rich_event_container(
         discord.ui.TextDisplay(f"-# Event starts {discord.utils.format_dt(start, 'R')}"),
     ]
 
+    if signup_event_id is not None:
+        btn = discord.ui.Button(
+            label="Sign Up", style=discord.ButtonStyle.success, emoji="✋",
+            custom_id=f"event:signup:{signup_event_id}",
+        )
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(btn),
+        ]
+
     view.add_item(discord.ui.Container(*children, accent_colour=GOLD))
     return view
 
@@ -322,6 +333,7 @@ def event_announce_container(
     end: datetime,
     location: str | None = None,
     event_url: str | None = None,
+    signup_event_id: int | None = None,
 ) -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
 
@@ -348,6 +360,16 @@ def event_announce_container(
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay(f"[View in Discord]({event_url})"),
+        ]
+
+    if signup_event_id is not None:
+        btn = discord.ui.Button(
+            label="Sign Up", style=discord.ButtonStyle.success, emoji="✋",
+            custom_id=f"event:signup:{signup_event_id}",
+        )
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(btn),
         ]
 
     container = discord.ui.Container(*children, accent_colour=GOLD)

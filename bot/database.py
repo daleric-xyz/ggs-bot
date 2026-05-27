@@ -116,6 +116,18 @@ CREATE TABLE IF NOT EXISTS point_awards (
     awarded_by  INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS event_signups (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id         INTEGER NOT NULL,
+    event_id         INTEGER NOT NULL,
+    user_id          INTEGER NOT NULL,
+    discord_username TEXT    NOT NULL,
+    rsn              TEXT    NOT NULL,
+    playtime         TEXT    NOT NULL,
+    signed_up_at     INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE(event_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS tickets (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id            INTEGER NOT NULL,

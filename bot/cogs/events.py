@@ -1,4 +1,6 @@
 """Event management — Discord scheduled events, reminders, and the 30-day events board."""
+import csv
+import io
 import logging
 from datetime import datetime, timezone, timedelta
 
@@ -106,7 +108,7 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
         if row and row[0]:
             channel = interaction.guild.get_channel(row[0])
             if channel:
-                view = event_announce_container(title, desc or "", start, end, location or None, disc_event.url if disc_event else None)
+                view = event_announce_container(title, desc or "", start, end, location or None, disc_event.url if disc_event else None, signup_event_id=event_id)
                 msg  = await channel.send(view=view)
                 await db.execute(
                     "UPDATE events SET announcement_message_id = ? WHERE id = ?",
@@ -211,7 +213,7 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         if row and row[0]:
             channel = interaction.guild.get_channel(row[0])
             if channel:
-                view = rich_event_container(title, overview, start, end, details)
+                view = rich_event_container(title, overview, start, end, details, signup_event_id=event_id)
                 msg  = await channel.send(view=view)
                 await db.execute(
                     "UPDATE events SET announcement_message_id = ? WHERE id = ?",
@@ -222,6 +224,100 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         await interaction.client.get_cog("Events").refresh_board(interaction.guild)
         log.info("Event created: '%s' (guild=%s)", title, interaction.guild_id)
         await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
+
+
+# ── Event signup ──────────────────────────────────────────────────────────────
+
+class SignupModal(discord.ui.Modal, title="Event Sign Up"):
+    rsn = discord.ui.TextInput(label="RSN", max_length=12)
+    playtime = discord.ui.TextInput(
+        label="Expected Playtime",
+        placeholder="e.g. Friday evening, all day Saturday",
+        style=discord.TextStyle.short,
+        max_length=200,
+    )
+
+    def __init__(self, event_id: int):
+        super().__init__()
+        self.event_id = event_id
+
+    async def on_submit(self, interaction: discord.Interaction):
+        db   = interaction.client.db
+        name = interaction.user.display_name
+        await db.execute(
+            """
+            INSERT INTO event_signups (guild_id, event_id, user_id, discord_username, rsn, playtime)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(event_id, user_id) DO UPDATE SET
+                discord_username = excluded.discord_username,
+                rsn              = excluded.rsn,
+                playtime         = excluded.playtime,
+                signed_up_at     = unixepoch()
+            """,
+            (interaction.guild_id, self.event_id, interaction.user.id,
+             name, self.rsn.value.strip(), self.playtime.value.strip()),
+        )
+        await db.commit()
+        await interaction.response.send_message(
+            embed=success(f"You're signed up! RSN: **{self.rsn.value.strip()}**"),
+            ephemeral=True,
+        )
+
+
+class _SignupManageView(discord.ui.View):
+    def __init__(self, event_id: int, rsn: str, playtime: str):
+        super().__init__(timeout=120)
+        self.event_id = event_id
+        self.rsn      = rsn
+        self.playtime = playtime
+
+    @discord.ui.button(label="Update", style=discord.ButtonStyle.primary, emoji="✏️")
+    async def update(self, interaction: discord.Interaction, _: discord.ui.Button):
+        modal         = SignupModal(self.event_id)
+        modal.rsn.default      = self.rsn
+        modal.playtime.default = self.playtime
+        await interaction.response.send_modal(modal)
+
+    @discord.ui.button(label="Withdraw", style=discord.ButtonStyle.danger, emoji="❌")
+    async def withdraw(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.client.db.execute(
+            "DELETE FROM event_signups WHERE event_id = ? AND user_id = ?",
+            (self.event_id, interaction.user.id),
+        )
+        await interaction.client.db.commit()
+        await interaction.response.send_message(
+            embed=success("You've been removed from the signup list."), ephemeral=True
+        )
+
+
+async def _signups_csv(db, guild_id: int, event_id: int) -> tuple[str, discord.File]:
+    async with db.execute(
+        "SELECT title FROM events WHERE id = ? AND guild_id = ?", (event_id, guild_id)
+    ) as cur:
+        row = await cur.fetchone()
+    event_title = row[0] if row else f"event_{event_id}"
+
+    async with db.execute(
+        """
+        SELECT discord_username, rsn, playtime,
+               datetime(signed_up_at, 'unixepoch') AS signed_up_at
+        FROM event_signups
+        WHERE event_id = ? AND guild_id = ?
+        ORDER BY signed_up_at
+        """,
+        (event_id, guild_id),
+    ) as cur:
+        rows = await cur.fetchall()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Discord Username", "RSN", "Expected Playtime", "Signed Up At (UTC)"])
+    writer.writerows(rows)
+    buf.seek(0)
+
+    safe_name = "".join(c if c.isalnum() or c in " _-" else "_" for c in event_title)
+    filename  = f"signups_{safe_name}.csv"
+    return event_title, discord.File(io.BytesIO(buf.getvalue().encode()), filename=filename)
 
 
 class EventsPanel(discord.ui.View):
@@ -350,6 +446,125 @@ class Events(commands.Cog):
     @board_refresh_loop.before_loop
     async def before_loops(self):
         await self.bot.wait_until_ready()
+
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        if interaction.type != discord.InteractionType.component:
+            return
+        custom_id = (interaction.data or {}).get("custom_id", "")
+        if not custom_id.startswith("event:signup:"):
+            return
+        try:
+            event_id = int(custom_id.split(":")[-1])
+        except ValueError:
+            return
+
+        db = self.bot.db
+        async with db.execute(
+            "SELECT rsn, playtime FROM event_signups WHERE event_id = ? AND user_id = ?",
+            (event_id, interaction.user.id),
+        ) as cur:
+            existing = await cur.fetchone()
+
+        if existing:
+            rsn, playtime = existing
+            embed = discord.Embed(
+                title="✋ You're already signed up",
+                description=f"**RSN:** {rsn}\n**Expected Playtime:** {playtime}",
+                colour=GOLD,
+            )
+            await interaction.response.send_message(
+                embed=embed, view=_SignupManageView(event_id, rsn, playtime), ephemeral=True
+            )
+        else:
+            await interaction.response.send_modal(SignupModal(event_id))
+
+    # ── Signup slash commands ─────────────────────────────────────────────────
+
+    signups = app_commands.Group(name="signups", description="Manage event signups")
+
+    @signups.command(name="list", description="View signups for an event")
+    @app_commands.describe(event_id="Event to view (leave blank for most recent)")
+    @is_mod()
+    async def signups_list(self, interaction: discord.Interaction, event_id: int | None = None):
+        db = interaction.client.db
+        if event_id is None:
+            async with db.execute(
+                "SELECT id FROM events WHERE guild_id = ? ORDER BY created_at DESC LIMIT 1",
+                (interaction.guild_id,),
+            ) as cur:
+                row = await cur.fetchone()
+            if not row:
+                await interaction.response.send_message(embed=error("No events found."), ephemeral=True)
+                return
+            event_id = row[0]
+
+        async with db.execute(
+            "SELECT title FROM events WHERE id = ? AND guild_id = ?", (event_id, interaction.guild_id)
+        ) as cur:
+            row = await cur.fetchone()
+        if not row:
+            await interaction.response.send_message(embed=error("Event not found."), ephemeral=True)
+            return
+        event_title = row[0]
+
+        async with db.execute(
+            "SELECT discord_username, rsn, playtime FROM event_signups WHERE event_id = ? AND guild_id = ? ORDER BY signed_up_at",
+            (event_id, interaction.guild_id),
+        ) as cur:
+            rows = await cur.fetchall()
+
+        total = len(rows)
+        embed = discord.Embed(title=f"✋ Signups — {event_title}", colour=GOLD)
+        embed.set_footer(text=f"{total} signup{'s' if total != 1 else ''} total")
+        for discord_username, rsn, playtime in rows[:20]:
+            embed.add_field(
+                name=f"{discord_username} ({rsn})",
+                value=playtime,
+                inline=False,
+            )
+        if total > 20:
+            embed.description = f"*Showing first 20 of {total}. Use `/signups export` for the full list.*"
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @signups_list.autocomplete("event_id")
+    async def _signups_list_autocomplete(self, interaction: discord.Interaction, current: str):
+        async with interaction.client.db.execute(
+            "SELECT id, title FROM events WHERE guild_id = ? ORDER BY created_at DESC LIMIT 25",
+            (interaction.guild_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [
+            app_commands.Choice(name=title[:100], value=eid)
+            for eid, title in rows
+            if not current or current.lower() in title.lower()
+        ][:25]
+
+    @signups.command(name="export", description="Export signups as CSV")
+    @app_commands.describe(event_id="Event to export (leave blank for most recent)")
+    @is_mod()
+    async def signups_export(self, interaction: discord.Interaction, event_id: int | None = None):
+        db = interaction.client.db
+        if event_id is None:
+            async with db.execute(
+                "SELECT id FROM events WHERE guild_id = ? ORDER BY created_at DESC LIMIT 1",
+                (interaction.guild_id,),
+            ) as cur:
+                row = await cur.fetchone()
+            if not row:
+                await interaction.response.send_message(embed=error("No events found."), ephemeral=True)
+                return
+            event_id = row[0]
+
+        await interaction.response.defer(ephemeral=True)
+        event_title, csv_file = await _signups_csv(db, interaction.guild_id, event_id)
+        await interaction.followup.send(
+            content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True
+        )
+
+    @signups_export.autocomplete("event_id")
+    async def _signups_export_autocomplete(self, interaction: discord.Interaction, current: str):
+        return await self._signups_list_autocomplete(interaction, current)
 
 
 async def setup(bot: commands.Bot):
