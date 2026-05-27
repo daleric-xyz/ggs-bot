@@ -2,17 +2,17 @@
 import csv
 import io
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 
 import discord
-
-log = logging.getLogger("ggs-bot")
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import EventsBoardView, events_board_container, event_announce_container, rich_event_container
+
+log = logging.getLogger("ggs-bot")
 
 
 _DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]

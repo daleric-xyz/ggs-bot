@@ -150,7 +150,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
     # ── Event callbacks ───────────────────────────────────────────────────────
 
     async def _on_create(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.events import RichEventModal
         await interaction.response.send_modal(RichEventModal())
 
@@ -160,13 +161,15 @@ class ClanManagementPanel(discord.ui.LayoutView):
         await interaction.response.send_message(view=events_board_container(events), ephemeral=True)
 
     async def _on_refresh(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         await interaction.response.defer(ephemeral=True)
         await interaction.client.get_cog("Events").refresh_board(interaction.guild)
         await interaction.followup.send("Events board refreshed.", ephemeral=True)
 
     async def _on_signups(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         await interaction.response.defer(ephemeral=True)
         from bot.cogs.events import _signups_csv
         db = interaction.client.db
@@ -187,37 +190,43 @@ class ClanManagementPanel(discord.ui.LayoutView):
     # ── Competition callbacks ─────────────────────────────────────────────────
 
     async def _on_pick_botw(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.competitions import BossCategoryView
         await interaction.response.defer(ephemeral=True)
         await interaction.followup.send("Select a category:", view=BossCategoryView(interaction.guild_id), ephemeral=True)
 
     async def _on_pick_sotw(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.competitions import SkillPickView
         await interaction.response.defer(ephemeral=True)
         await interaction.followup.send("Select a skill:", view=SkillPickView(interaction.guild_id), ephemeral=True)
 
     async def _on_results(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.competitions import _show_results
         await _show_results(interaction)
 
     async def _on_wom(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.competitions import _show_wom_competitions
         await _show_wom_competitions(interaction)
 
     # ── Poll callbacks ────────────────────────────────────────────────────────
 
     async def _on_create_poll(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.polls import _send_poll_prompt
         await _send_poll_prompt(interaction)
 
     async def _on_list_polls(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
-        from datetime import datetime, timezone
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
+        from datetime import timezone
         async with interaction.client.db.execute(
             "SELECT id, question, closes_at FROM polls WHERE guild_id = ? AND is_closed = 0",
             (interaction.guild_id,),
@@ -236,25 +245,29 @@ class ClanManagementPanel(discord.ui.LayoutView):
     # ── Announcement callbacks ────────────────────────────────────────────────
 
     async def _on_announce(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         await _send_announce_prompt(interaction)
 
     # ── Leaderboard callbacks ─────────────────────────────────────────────────
 
     async def _on_lb_award(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.leaderboard import AddPointsModal
         await interaction.response.send_modal(AddPointsModal())
 
     async def _on_lb_post(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         await interaction.response.defer(ephemeral=True)
         from bot.cogs.leaderboard import _refresh_leaderboard
         await _refresh_leaderboard(interaction.client, interaction.guild)
         await interaction.followup.send("Leaderboard posted/refreshed.", ephemeral=True)
 
     async def _on_lb_history(self, interaction: discord.Interaction):
-        if not await _is_mod(interaction): return await _deny(interaction)
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
         from bot.cogs.leaderboard import _get_leaderboard
         rows = await _get_leaderboard(interaction.client.db, interaction.guild_id)
         if not rows:

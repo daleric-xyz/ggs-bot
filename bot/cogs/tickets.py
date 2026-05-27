@@ -2,9 +2,6 @@
 import html as html_module
 import io
 import logging
-from datetime import datetime, timezone
-
-log = logging.getLogger("ggs-bot")
 
 import discord
 from discord import app_commands
@@ -12,6 +9,8 @@ from discord.ext import commands
 
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
+
+log = logging.getLogger("ggs-bot")
 
 
 # ── Transcript generator ───────────────────────────────────────────────────────

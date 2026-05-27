@@ -274,8 +274,10 @@ class ApplicationReviewView(discord.ui.View):
                 if not mem_role and cfg[1]:
                     log.warning("Member role %s not found in guild", cfg[1])
                 try:
-                    if nm_role:  await member.remove_roles(nm_role,  reason="Clan application approved")
-                    if mem_role: await member.add_roles(mem_role,    reason="Clan application approved")
+                    if nm_role:
+                        await member.remove_roles(nm_role, reason="Clan application approved")
+                    if mem_role:
+                        await member.add_roles(mem_role, reason="Clan application approved")
                     log.info("Roles updated for %s: removed=%s added=%s", member, nm_role, mem_role)
                 except discord.Forbidden as e:
                     log.error("Failed to update roles for %s (check bot role hierarchy / Manage Roles): %s", member, e)

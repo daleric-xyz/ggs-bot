@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from bot.utils.checks import is_mod
+from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, competition_results, error, success
 from bot.utils.containers import competition_container, results_container
 from bot.utils.wiki import sprite
@@ -846,8 +846,10 @@ class Competitions(commands.Cog):
         else:
             boss_list  = [r[0] for r in rows if r[1] == "boss"]
             skill_list = [r[0] for r in rows if r[1] == "skill"]
-            if boss_list:  embed.add_field(name="Bosses", value="\n".join(f"• {b}" for b in boss_list),  inline=False)
-            if skill_list: embed.add_field(name="Skills", value="\n".join(f"• {s}" for s in skill_list), inline=False)
+            if boss_list:
+                embed.add_field(name="Bosses", value="\n".join(f"• {b}" for b in boss_list), inline=False)
+            if skill_list:
+                embed.add_field(name="Skills", value="\n".join(f"• {s}" for s in skill_list), inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @tasks.loop(minutes=30)

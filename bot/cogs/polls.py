@@ -1,17 +1,16 @@
 """Poll system — button-based voting with live result embeds."""
 import json
-import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 
 import discord
-
-log = logging.getLogger("ggs-bot")
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, poll_embed, error, success
+
+log = logging.getLogger("ggs-bot")
 
 
 class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
