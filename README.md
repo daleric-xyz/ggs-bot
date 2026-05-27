@@ -1,6 +1,6 @@
 # GGs Clan Bot
 
-A Discord bot for the GGs OSRS clan. Manages events, Boss/Skill of the Week competitions, polls, announcements, clan applications, and tickets — all through a persistent button-based control panel.
+A Discord bot for the GGs OSRS clan. Manages events, Boss/Skill of the Week competitions, polls, announcements, clan applications, tickets, and a clan points leaderboard — all through a persistent button-based control panel.
 
 ---
 
@@ -12,7 +12,8 @@ A single persistent message posted to a staff channel containing all management 
 ### Events
 - Create clan events (bingo, tile race, XP gatherings, etc.) via a structured modal — title, overview, start/end times, and a free-form details section for tracked skills, rules, prizes, and participation info
 - Discord Scheduled Events created natively alongside the announcement
-- **30-day events board** — reposts to the bottom of the channel every 30 minutes and on every event change, so it always appears as the latest message
+- **Sign Up button** on every event announcement — members enter their RSN and expected playtime; clicking again shows their entry with Update / Withdraw options
+- **30-day events board** — reposts to the bottom of the channel on every event change, so it always appears as the latest message
 - **Reminders** — automatic pings at 24h, 1h, and 10 minutes before each event starts (non-overlapping, only the appropriate reminder fires at each interval)
 
 ### Boss of the Week / Skill of the Week
@@ -21,6 +22,7 @@ A single persistent message posted to a staff channel containing all management 
 - **Announcement lifecycle** — post reads "is coming up!" when created in advance, then automatically updates to "has started!" when the start time arrives
 - **Manual override** — Pick BotW / Pick SotW shows a confirmation step with options to set custom dates, re-roll, or cancel; warns if the same item was used in the last 14 days
 - **Automatic results** — standings fetched from WOM and posted when each competition ends
+- **Participation thresholds** — minimum 30 kc (bosses), 10 kc (raids), or 100k XP (skills) required to qualify for leaderboard points
 - **Pool management** — 67 bosses and 25 skills with least-recently-used rotation; individual items can be excluded per guild via `/pool exclude`
 - WOM and TempleOSRS links included in all competition posts
 
@@ -28,6 +30,21 @@ A single persistent message posted to a staff channel containing all management 
 - Button-based voting with live result updates
 - 2–4 options, optional closing time, mod-only close button
 - Views are restored on bot restart so existing polls remain interactive
+
+### Clan Points Leaderboard
+- Points awarded automatically for BotW/SotW top 3 placements: 🥇 10 pts · 🥈 6 pts · 🥉 3 pts
+- Manually award points for special events via the panel or `/points add`
+- Leaderboard channel shows a static **How Points Are Earned** info card (posted once, never deleted) and a live leaderboard (top 25, reposts to bottom on every update)
+- `/points add <rsn> <amount> [reason] [win]` — optionally counts as a win on the leaderboard
+- `/points remove <id>` — remove an entry (autocomplete shows recent awards by RSN)
+- `/points history [rsn]` — view recent awards for a player or the whole clan
+- `/points refresh` — manually repost the leaderboard
+
+### Event Signups
+- **Sign Up** button on event announcements collects RSN and expected playtime from members
+- Mod access via `/signups list [event]` (shows count + first 20 entries) and `/signups export [event]` (CSV download)
+- **Export Signups** button in the control panel downloads a CSV for the most recent event
+- Both slash commands default to the most recent event if no event is specified; autocomplete available
 
 ### Announcements
 - Post a formatted announcement to any channel (defaults to configured announcements channel, overridable per post)
@@ -53,8 +70,8 @@ A single persistent message posted to a staff channel containing all management 
 ### Admin Panel (`/admin`)
 | Section | What you configure |
 |---|---|
-| Channels | Events announcements, events board, reminders, announcements |
-| Roles | Mod, Admin, Non-Member (removed on approval), Member/Sapphire (granted on approval) |
+| Channels | Events announcements, events board, reminders, announcements, leaderboard |
+| Roles | Mod, Admin, Non-Member (auto-assigned on join, removed on approval), Member/Sapphire (granted on approval) |
 | Applications & Tickets | Applications panel channel, staff review channel, ticket panel channel, ticket transcripts channel, ticket channels category |
 | Integrations | WOM Group ID, TempleOSRS Group ID |
 | Post Control Panel | Posts/reposts the management panel to a channel (remembers the channel) |
@@ -135,8 +152,9 @@ python -m bot.main
 5. **Applications & Tickets** → set all five channel/category fields
 6. **Integrations** → set WOM and TempleOSRS group IDs if not already in `.env`
 7. **Post Control Panel** → select the staff channel to post the management panel in
-8. `/application_panel` → posts the Apply Now panel in the configured applications channel
-9. `/ticket_panel` → posts the ticket select menu in the configured ticket channel
+8. **Channels** → set the leaderboard channel, then click **Post Leaderboard** in the panel to initialise it
+9. `/application_panel` → posts the Apply Now panel in the configured applications channel
+10. `/ticket_panel` → posts the ticket select menu in the configured ticket channel
 
 ---
 
@@ -151,11 +169,17 @@ python -m bot.main
 | `/poll` | Open the poll management panel |
 | `/announce` | Post a clan announcement |
 | `/event_cancel <id>` | Cancel a scheduled event by its database ID |
+| `/signups list [event]` | View signups for an event (defaults to most recent) |
+| `/signups export [event]` | Download signups as a CSV file (defaults to most recent) |
 | `/application_panel` | Post the clan application panel to the configured channel |
 | `/ticket_panel` | Post the ticket panel to the configured channel |
 | `/pool exclude <name>` | Exclude a boss or skill from the weekly rotation (autocomplete) |
 | `/pool include <name>` | Re-add a boss or skill to the rotation |
 | `/pool list` | Show all currently excluded bosses and skills |
+| `/points add <rsn> <amount> [reason] [win]` | Award points to a player |
+| `/points remove <id>` | Remove a point award entry (autocomplete) |
+| `/points history [rsn]` | Show recent point awards |
+| `/points refresh` | Manually repost the leaderboard |
 | `/ticket_close` | Close the ticket in the current channel |
 | `/ticket_open` | Reopen a closed ticket |
 | `/ticket_rename <name>` | Rename the ticket channel |
@@ -179,7 +203,8 @@ ggs-bot/
 │   │   ├── events.py            # /events — scheduled events, board, reminders
 │   │   ├── competitions.py      # /competition — BotW/SotW, WOM integration, results loop
 │   │   ├── polls.py             # /poll — button voting, auto-close
-│   │   ├── applications.py      # Apply Now panel, single modal, staff review
+│   │   ├── applications.py      # Apply Now panel, single modal, staff review, auto non-member role
+│   │   ├── leaderboard.py       # Clan points leaderboard, auto-awards from competitions
 │   │   └── tickets.py           # Ticket panel, private channels, transcripts
 │   ├── integrations/
 │   │   ├── wom.py               # Wise Old Man API client
