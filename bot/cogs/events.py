@@ -125,19 +125,45 @@ class EventPingView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=180)
         self.ping_role_id: int | None = None
+        self.mention: str | None = None
+
+    @discord.ui.select(
+        placeholder="Ping @everyone or @here (optional)",
+        min_values=0, max_values=1,
+        options=[
+            discord.SelectOption(label="@everyone — notify all members", value="everyone", emoji="📢"),
+            discord.SelectOption(label="@here — notify online members", value="here", emoji="🔔"),
+        ],
+    )
+    async def mention_select(self, interaction: discord.Interaction, select: discord.ui.Select):
+        self.mention = select.values[0] if select.values else None
+        if self.mention:
+            self.ping_role_id = None
+        await interaction.response.defer()
 
     @discord.ui.select(
         cls=discord.ui.RoleSelect,
-        placeholder="Ping a role when posting (optional)",
+        placeholder="Or ping a specific role (optional)",
         min_values=0, max_values=1,
+        row=1,
     )
     async def pick_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
         self.ping_role_id = select.values[0].id if select.values else None
+        if self.ping_role_id:
+            self.mention = None
         await interaction.response.defer()
 
-    @discord.ui.button(label="Continue", style=discord.ButtonStyle.success, emoji="➡️", row=1)
+    @discord.ui.button(label="Continue", style=discord.ButtonStyle.success, emoji="➡️", row=2)
     async def cont(self, interaction: discord.Interaction, _: discord.ui.Button):
-        await interaction.response.send_modal(RichEventModal(self.ping_role_id))
+        if self.mention == "everyone":
+            ping_content = "@everyone"
+        elif self.mention == "here":
+            ping_content = "@here"
+        elif self.ping_role_id:
+            ping_content = f"<@&{self.ping_role_id}>"
+        else:
+            ping_content = None
+        await interaction.response.send_modal(RichEventModal(ping_content))
 
 
 class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
@@ -171,9 +197,9 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         placeholder="**📊 Tracked Skills**\n**⚖️ Rules**\n**🏆 Prizes**\n**📨 How to Participate**",
     )
 
-    def __init__(self, ping_role_id: int | None = None):
+    def __init__(self, ping_content: str | None = None):
         super().__init__()
-        self.ping_role_id = ping_role_id
+        self.ping_content = ping_content
 
     async def on_submit(self, interaction: discord.Interaction):
         start = _parse_dt(self.start_input.value)
@@ -233,7 +259,7 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
             channel = interaction.guild.get_channel(row[0])
             if channel:
                 view    = rich_event_container(title, overview, start, end, details, signup_event_id=event_id)
-                content = f"<@&{self.ping_role_id}>" if self.ping_role_id else None
+                content = self.ping_content
                 msg     = await channel.send(content=content, view=view)
                 await db.execute(
                     "UPDATE events SET announcement_message_id = ? WHERE id = ?",
