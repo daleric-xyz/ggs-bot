@@ -103,12 +103,14 @@ async def _run_competition(
     item: dict,
     start: datetime,
     end: datetime,
-) -> None:
+) -> str | None:
+    """Start a competition. Returns a WOM error string if creation failed, else None."""
     db  = bot.db
     wom = getattr(bot, "wom", None)
 
     wom_id        = None
     wom_comp_url  = None
+    wom_error     = None
     wom_group_url = wom.group_url() if wom else None
     temple_url    = bot.temple.group_url() if getattr(bot, "temple", None) else None
 
@@ -124,7 +126,8 @@ async def _run_competition(
             wom_comp_url = wom.competition_url(wom_id) if wom_id else None
             log.info("WOM competition created: %s (id=%s)", item["name"], wom_id)
         except Exception as e:
-            log.warning("Failed to create WOM competition for %s: %s", item["name"], e)
+            wom_error = str(e)
+            log.error("Failed to create WOM competition for %s: %s", item["name"], e)
 
     view = competition_container(
         comp_type, item, start, end,
@@ -203,6 +206,8 @@ async def _run_competition(
     if events_cog:
         await events_cog.refresh_board(guild)
 
+    return wom_error
+
 
 # ── Confirmation flow ──────────────────────────────────────────────────────────
 
@@ -234,10 +239,13 @@ class CompConfirmView(discord.ui.View):
     @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success, emoji="✅", row=0)
     async def confirm(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
-        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, _next_monday_midnight())
-        label = "BotW" if self.comp_type == "botw" else "SotW"
-        await interaction.followup.send(embed=success(f"{label} started: **{self.item['name']}**"), ephemeral=True)
+        start     = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
+        wom_error = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, _next_monday_midnight())
+        label     = "BotW" if self.comp_type == "botw" else "SotW"
+        msg       = f"{label} started: **{self.item['name']}**"
+        if wom_error:
+            msg += f"\n\n⚠️ WOM competition creation failed — results won't be tracked automatically.\nError: `{wom_error}`"
+        await interaction.followup.send(embed=success(msg), ephemeral=True)
 
     @discord.ui.button(label="Custom Dates", style=discord.ButtonStyle.primary, emoji="📅", row=0)
     async def custom_dates(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -294,15 +302,12 @@ class CompDateModal(discord.ui.Modal, title="Set Competition Dates"):
             )
             return
         await interaction.response.defer(ephemeral=True)
-        await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
-        label = "BotW" if self.comp_type == "botw" else "SotW"
-        await interaction.followup.send(
-            embed=success(
-                f"{label} started: **{self.item['name']}**\n"
-                f"{discord.utils.format_dt(start, 'f')} → {discord.utils.format_dt(end, 'f')}"
-            ),
-            ephemeral=True,
-        )
+        wom_error = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
+        label     = "BotW" if self.comp_type == "botw" else "SotW"
+        msg       = f"{label} started: **{self.item['name']}**\n{discord.utils.format_dt(start, 'f')} → {discord.utils.format_dt(end, 'f')}"
+        if wom_error:
+            msg += f"\n\n⚠️ WOM competition creation failed — results won't be tracked automatically.\nError: `{wom_error}`"
+        await interaction.followup.send(embed=success(msg), ephemeral=True)
 
 
 # ── Post results flow ──────────────────────────────────────────────────────────

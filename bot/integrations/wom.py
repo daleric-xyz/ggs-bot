@@ -5,7 +5,8 @@ from datetime import datetime
 
 log = logging.getLogger("ggs-bot")
 
-BASE = "https://api.wiseoldman.net/v2"
+BASE    = "https://api.wiseoldman.net/v2"
+HEADERS = {"User-Agent": "ggs-bot/1.0 (discord bot; aiohttp)"}
 
 
 class WOMClient:
@@ -16,7 +17,7 @@ class WOMClient:
 
     async def _session_(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
+            self._session = aiohttp.ClientSession(headers=HEADERS)
         return self._session
 
     async def close(self) -> None:
@@ -90,7 +91,9 @@ class WOMClient:
             "groupVerificationCode": self.verification_code,
         }
         async with s.post(f"{BASE}/competitions", json=payload) as r:
-            r.raise_for_status()
+            if not r.ok:
+                body = await r.text()
+                raise ValueError(f"WOM {r.status}: {body}")
             return await r.json()
 
     async def delete_competition(self, competition_id: int, competition_code: str | None = None) -> None:
