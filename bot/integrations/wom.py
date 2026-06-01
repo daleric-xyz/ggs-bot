@@ -1,6 +1,9 @@
 """WiseOldMan API v2 client. Read endpoints need no auth; write endpoints use the group verification code."""
+import logging
 import aiohttp
 from datetime import datetime
+
+log = logging.getLogger("ggs-bot")
 
 BASE = "https://api.wiseoldman.net/v2"
 
@@ -45,6 +48,11 @@ class WOMClient:
         """Top 10 participants sorted by gains descending."""
         data         = await self.get_competition(competition_id)
         participants = data.get("participations", [])
+        log.info("WOM competition %s: %d participations in API response (keys: %s)",
+                 competition_id, len(participants), list(data.keys()))
+        if participants:
+            sample = participants[0]
+            log.debug("WOM participation sample keys: %s", list(sample.keys()))
         participants.sort(key=lambda p: p.get("progress", {}).get("gained", 0), reverse=True)
         return [
             {

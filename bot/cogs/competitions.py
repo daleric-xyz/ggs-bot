@@ -1,7 +1,7 @@
 """BotW / SotW — auto-scheduler, pool management, WOM integration, results posting."""
 import json
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, time as dt_time, timezone, timedelta
 from pathlib import Path
 
 import discord
@@ -616,16 +616,15 @@ class CompPanel(discord.ui.View):
 
 async def _show_results(interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True)
-    now = int(datetime.now(timezone.utc).timestamp())
     async with interaction.client.db.execute(
         "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
-        "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ? "
+        "WHERE guild_id = ? AND event_type IN ('botw','sotw') "
         "ORDER BY start_time DESC LIMIT 1",
-        (interaction.guild_id, now),
+        (interaction.guild_id,),
     ) as cur:
         row = await cur.fetchone()
     if not row:
-        await interaction.followup.send(embed=error("No active competition."), ephemeral=True)
+        await interaction.followup.send(embed=error("No competition found."), ephemeral=True)
         return
 
     comp_type, item_name, wom_id = row
@@ -702,8 +701,11 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     if wom and wom_id:
         try:
             participants = await wom.get_competition_standings(wom_id)
-        except Exception:
-            pass
+            log.info("WOM standings fetched for competition %s: %d participants", wom_id, len(participants))
+        except Exception as e:
+            log.error("Failed to fetch WOM standings for competition %s: %s", wom_id, e)
+    elif not wom_id:
+        log.warning("_post_results: no WOM competition ID for event %s — results will be empty", event_id)
 
     wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
     wom_group_url = wom.group_url() if wom else None
@@ -721,9 +723,29 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
                 comp_type, item, participants, wom_comp_url, wom_group_url, temple_url
             ))
 
+    # End the Discord scheduled event so it's removed from the events board
+    async with db.execute(
+        "SELECT discord_event_id FROM events WHERE id = ?", (event_id,)
+    ) as cur:
+        row = await cur.fetchone()
+    if row and row[0]:
+        disc_event = guild.get_scheduled_event(row[0])
+        if disc_event and disc_event.status not in (
+            discord.EventStatus.completed, discord.EventStatus.cancelled
+        ):
+            try:
+                await disc_event.delete()
+            except Exception as e:
+                log.warning("Could not delete Discord event %s: %s", row[0], e)
+
     await db.execute("UPDATE events SET results_posted = 1 WHERE id = ?", (event_id,))
     await db.commit()
     log.info("Results posted for %s event %s (%s) — %d participants", comp_type.upper(), event_id, item_name, len(participants))
+
+    # Refresh events board to remove the ended competition
+    events_cog = bot.get_cog("Events")
+    if events_cog:
+        await events_cog.refresh_board(guild)
 
     # Auto-award leaderboard points for top 3 (participation threshold applies)
     from bot.cogs.leaderboard import _award_points, _refresh_leaderboard, WEEKLY_POINTS
@@ -931,11 +953,11 @@ class Competitions(commands.Cog):
                 except Exception as e:
                     log.error("results_loop: failed to post results for event %s: %s", event_id, e)
 
-    @tasks.loop(hours=24)
+    @tasks.loop(time=dt_time(0, 0, tzinfo=timezone.utc))
     async def weekly_scheduler(self):
-        """Auto-start BotW and SotW every Monday at midnight UTC if enabled."""
+        """Auto-start BotW and SotW every Monday at midnight UTC."""
         now = datetime.now(timezone.utc)
-        if now.weekday() != 0 or now.hour != 0:
+        if now.weekday() != 0:
             return
 
         db    = self.bot.db
