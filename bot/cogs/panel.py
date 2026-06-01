@@ -164,9 +164,10 @@ class ClanManagementPanel(discord.ui.LayoutView):
         await interaction.response.send_message(embed=embed, view=EventPingView(), ephemeral=True)
 
     async def _on_upcoming(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         from bot.utils.containers import events_board_container
         events = list(await interaction.guild.fetch_scheduled_events())
-        await interaction.response.send_message(view=events_board_container(events), ephemeral=True)
+        await interaction.followup.send(view=events_board_container(events), ephemeral=True)
 
     async def _on_refresh(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
