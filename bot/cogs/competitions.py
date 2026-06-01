@@ -752,8 +752,8 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     if events_cog:
         await events_cog.refresh_board(guild)
 
-    # Auto-award leaderboard points for top 3 (participation threshold applies)
-    from bot.cogs.leaderboard import _award_points, _refresh_leaderboard, WEEKLY_POINTS
+    # Auto-award leaderboard points — top 3 get placement points, all others who met threshold get 1pt
+    from bot.cogs.leaderboard import _award_points, _refresh_leaderboard, WEEKLY_POINTS, PARTICIPATION_POINTS
     event_label = f"{'BotW' if comp_type == 'botw' else 'SotW'} — {item_name}"
 
     _RAID_METRICS = {
@@ -768,15 +768,20 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     else:
         min_gain = 30
 
-    placed = [
-        (i + 1, p) for i, p in enumerate(participants[:3])
-        if p.get("gained", 0) >= min_gain
-    ]
-    for placement, p in placed:
-        pts = WEEKLY_POINTS.get(placement)
+    awarded = False
+    for i, p in enumerate(participants):
+        gained = p.get("gained", 0)
+        if gained < min_gain:
+            continue
+        placement = i + 1
+        if placement <= 3:
+            pts = WEEKLY_POINTS.get(placement)
+        else:
+            pts = PARTICIPATION_POINTS
         if pts:
             await _award_points(db, guild.id, p["username"], event_label, "weekly", placement, pts, None)
-    if placed:
+            awarded = True
+    if awarded:
         await _refresh_leaderboard(bot, guild)
 
 

@@ -46,14 +46,10 @@ class WOMClient:
             return await r.json()
 
     async def get_competition_standings(self, competition_id: int) -> list[dict]:
-        """Top 10 participants sorted by gains descending."""
+        """All participants sorted by gains descending. Display code should slice to top 10."""
         data         = await self.get_competition(competition_id)
         participants = data.get("participations", [])
-        log.info("WOM competition %s: %d participations in API response (keys: %s)",
-                 competition_id, len(participants), list(data.keys()))
-        if participants:
-            sample = participants[0]
-            log.debug("WOM participation sample keys: %s", list(sample.keys()))
+        log.info("WOM competition %s: %d participations in API response", competition_id, len(participants))
         participants.sort(key=lambda p: p.get("progress", {}).get("gained", 0), reverse=True)
         return [
             {
@@ -61,7 +57,7 @@ class WOMClient:
                 "gained":   p.get("progress", {}).get("gained", 0),
                 "rank":     i + 1,
             }
-            for i, p in enumerate(participants[:10])
+            for i, p in enumerate(participants)
         ]
 
     async def get_group_members(self) -> list[dict]:
@@ -94,7 +90,9 @@ class WOMClient:
             if not r.ok:
                 body = await r.text()
                 raise ValueError(f"WOM {r.status}: {body}")
-            return await r.json()
+            data = await r.json()
+            # WOM v2 wraps the created competition under a "competition" key
+            return data.get("competition", data)
 
     async def delete_competition(self, competition_id: int, competition_code: str | None = None) -> None:
         if not self.verification_code and not competition_code:

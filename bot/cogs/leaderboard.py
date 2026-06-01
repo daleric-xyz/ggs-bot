@@ -11,7 +11,8 @@ from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
-WEEKLY_POINTS = {1: 10, 2: 6, 3: 3}
+WEEKLY_POINTS        = {1: 10, 2: 6, 3: 3}
+PARTICIPATION_POINTS = 1
 
 
 # ── Container builders ────────────────────────────────────────────────────────
@@ -22,7 +23,9 @@ def _info_container() -> discord.ui.LayoutView:
         discord.ui.TextDisplay(
             "## 🏆 How Points Are Earned\n\n"
             "**⚔️ Weekly BotW / SotW**\n"
-            "🥇 1st — **10 pts**  ·  🥈 2nd — **6 pts**  ·  🥉 3rd — **3 pts**\n\n"
+            "🥇 1st — **10 pts**  ·  🥈 2nd — **6 pts**  ·  🥉 3rd — **3 pts**\n"
+            "Participation (meet threshold) — **1 pt**\n"
+            "*Threshold: 30kc boss · 10kc raid · 100k XP skill*\n\n"
             "**🎯 Special Events** *(Bingo, Tile Race, Pub Quiz, Hide & Seek, etc.)*\n"
             "Points awarded by mods — amount varies by event."
         ),
