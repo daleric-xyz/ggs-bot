@@ -23,6 +23,7 @@ COGS = [
     "bot.cogs.applications",
     "bot.cogs.tickets",
     "bot.cogs.leaderboard",
+    "bot.cogs.misc",
 ]
 
 
