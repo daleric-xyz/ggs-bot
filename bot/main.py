@@ -24,6 +24,7 @@ COGS = [
     "bot.cogs.tickets",
     "bot.cogs.leaderboard",
     "bot.cogs.misc",
+    "bot.cogs.info_panel",
 ]
 
 

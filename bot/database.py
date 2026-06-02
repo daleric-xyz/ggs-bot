@@ -161,6 +161,11 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN leaderboard_channel_id         INTEGER",
     "ALTER TABLE guild_config ADD COLUMN leaderboard_info_message_id    INTEGER",
     "ALTER TABLE guild_config ADD COLUMN leaderboard_message_id         INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN info_panel_channel_id          INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN info_stats_message_id          INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN info_ranks_message_id          INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN info_roles_message_id          INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN info_raider_message_id         INTEGER",
 ]
 
 
