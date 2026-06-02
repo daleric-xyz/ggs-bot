@@ -290,6 +290,15 @@ class SignupModal(discord.ui.Modal, title="Event Sign Up"):
     async def on_submit(self, interaction: discord.Interaction):
         db   = interaction.client.db
         name = interaction.user.display_name
+        rsn  = self.rsn.value.strip()
+        pt   = self.playtime.value.strip()
+
+        async with db.execute(
+            "SELECT id FROM event_signups WHERE event_id = ? AND user_id = ?",
+            (self.event_id, interaction.user.id),
+        ) as cur:
+            is_update = await cur.fetchone() is not None
+
         await db.execute(
             """
             INSERT INTO event_signups (guild_id, event_id, user_id, discord_username, rsn, playtime)
@@ -300,14 +309,32 @@ class SignupModal(discord.ui.Modal, title="Event Sign Up"):
                 playtime         = excluded.playtime,
                 signed_up_at     = unixepoch()
             """,
-            (interaction.guild_id, self.event_id, interaction.user.id,
-             name, self.rsn.value.strip(), self.playtime.value.strip()),
+            (interaction.guild_id, self.event_id, interaction.user.id, name, rsn, pt),
         )
         await db.commit()
+
         await interaction.response.send_message(
-            embed=success(f"You're signed up! RSN: **{self.rsn.value.strip()}**"),
+            embed=success(f"{'Signup updated' if is_update else 'You\'re signed up'}! RSN: **{rsn}**"),
             ephemeral=True,
         )
+
+        async with db.execute(
+            "SELECT title FROM events WHERE id = ?", (self.event_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        event_title = row[0] if row else f"Event #{self.event_id}"
+
+        try:
+            dm_embed = discord.Embed(
+                title="✏️ Signup Updated" if is_update else "✅ Signup Confirmed",
+                description=f"You've {'updated your signup for' if is_update else 'signed up for'} **{event_title}**.",
+                colour=GOLD,
+            )
+            dm_embed.add_field(name="RSN", value=rsn, inline=True)
+            dm_embed.add_field(name="Expected Playtime", value=pt, inline=True)
+            await interaction.user.send(embed=dm_embed)
+        except discord.Forbidden:
+            pass  # User has DMs disabled
 
 
 class _SignupManageView(discord.ui.View):

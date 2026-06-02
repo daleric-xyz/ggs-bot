@@ -46,6 +46,48 @@ def _btn(label: str, style: discord.ButtonStyle, emoji: str, custom_id: str, cb)
 
 
 
+# ── Event export picker ───────────────────────────────────────────────────────
+
+class EventExportView(discord.ui.View):
+    """Two-step export: pick event from select, then click Export."""
+
+    def __init__(self, events: list[tuple]):
+        super().__init__(timeout=180)
+        self.events_map: dict[str, str] = {str(eid): title for eid, title in events}
+        self.selected_id: str | None = None
+
+        options = [
+            discord.SelectOption(label=title[:100], value=str(eid))
+            for eid, title in events
+        ]
+        sel = discord.ui.Select(placeholder="Select an event…", min_values=1, max_values=1, options=options)
+        sel.callback = self._on_select
+        self.add_item(sel)
+
+        btn = discord.ui.Button(label="Export CSV", style=discord.ButtonStyle.success, emoji="📥", row=1)
+        btn.callback = self._on_export
+        self.add_item(btn)
+
+    async def _on_select(self, interaction: discord.Interaction):
+        self.selected_id = interaction.data["values"][0]
+        await interaction.response.defer()
+
+    async def _on_export(self, interaction: discord.Interaction):
+        if not self.selected_id:
+            await interaction.response.send_message(
+                embed=error("Please select an event first."), ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        from bot.cogs.events import _signups_csv
+        event_title, csv_file = await _signups_csv(
+            interaction.client.db, interaction.guild_id, int(self.selected_id)
+        )
+        await interaction.followup.send(
+            content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True
+        )
+
+
 # ── Single combined panel ─────────────────────────────────────────────────────
 
 class ClanManagementPanel(discord.ui.LayoutView):
@@ -180,21 +222,21 @@ class ClanManagementPanel(discord.ui.LayoutView):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         await interaction.response.defer(ephemeral=True)
-        from bot.cogs.events import _signups_csv
         db = interaction.client.db
         async with db.execute(
-            "SELECT id FROM events WHERE guild_id = ? ORDER BY created_at DESC LIMIT 1",
+            "SELECT id, title FROM events WHERE guild_id = ? ORDER BY created_at DESC LIMIT 25",
             (interaction.guild_id,),
         ) as cur:
-            row = await cur.fetchone()
-        if not row:
-            from bot.utils.embeds import error as err
-            await interaction.followup.send(embed=err("No events found."), ephemeral=True)
+            rows = await cur.fetchall()
+        if not rows:
+            await interaction.followup.send(embed=error("No events found."), ephemeral=True)
             return
-        event_title, csv_file = await _signups_csv(db, interaction.guild_id, row[0])
-        await interaction.followup.send(
-            content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True
+        embed = discord.Embed(
+            title="📥 Export Signups",
+            description="Pick an event below, then click **Export CSV**.",
+            colour=GOLD,
         )
+        await interaction.followup.send(embed=embed, view=EventExportView(rows), ephemeral=True)
 
     # ── Competition callbacks ─────────────────────────────────────────────────
 
@@ -302,7 +344,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "You'll be asked to optionally select a role to ping before the form.\n"
                     "**Upcoming Events** — shows the next 30 days of events (ephemeral).\n"
                     "**Refresh Board** — reposts the events board to the bottom of the board channel.\n"
-                    "**Export Signups** — downloads a CSV of signups for the most recent event. "
+                    "**Export Signups** — pick an event from a list, then download a CSV of signups. "
                     "Members sign up via the **Sign Up** button on each event announcement.\n"
                     "Slash: `/signups list [event]` · `/signups export [event]` · `/event_cancel <id>`"
                 ),
