@@ -243,6 +243,64 @@ def _build_ranks_view(apply_channel_id: int | None) -> discord.ui.LayoutView:
     return view
 
 
+# ── Rules builder ────────────────────────────────────────────────────────────
+
+def _build_rules_view() -> discord.ui.LayoutView:
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.TextDisplay(
+            "## 📜 Clan Rules\n\n"
+
+            "**1. Be Civil & Respectful**\n"
+            "Treat everyone with respect. Harassment, hate speech, sexism, and racism "
+            "will not be tolerated under any circumstances.\n\n"
+
+            "**2. Mind Your Content**\n"
+            "No sexual or offensive content. This is a clan for adults (18+), "
+            "but keep it appropriate for a shared space.\n\n"
+
+            "**3. No Scamming or Account Sharing**\n"
+            "All members must be clear from RuneWatch. Any scams will be reported to Jagex. "
+            "Discussion of third-party software or account sharing is strictly prohibited.\n\n"
+
+            "**4. No Begging**\n"
+            "Ranks are earned through loyalty and activity over time — they are not granted on request.\n\n"
+
+            "**5. No Botting or Real World Trading**\n"
+            "Promoting bots or RWT violates Jagex's rules and will result in an immediate ban from the clan.\n\n"
+
+            "**6. Members Only**\n"
+            "This Discord is for current or prospective clan members only.\n\n"
+
+            "**7. Match Your Nickname to Your RSN**\n"
+            "Keep your Discord nickname set to your in-game RuneScape name so staff can identify you.\n\n"
+
+            "**8. No Friendly Fire**\n"
+            "Do not target clan members in the Wilderness unless it has been agreed upon beforehand "
+            "as part of a clan event.\n\n"
+
+            "**9. Speak Up**\n"
+            "Report any rule violations or concerns to staff. We rely on the community to keep "
+            "this a welcoming place for everyone.\n\n"
+
+            "**10. Split Your Drops**\n"
+            "All drops in duo or group content must be split between everyone taking part, "
+            "unless explicitly agreed otherwise **before** the activity begins."
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
+        discord.ui.TextDisplay(
+            "## ⚖️ Consequences\n\n"
+            "**1st Offence** — A formal warning regarding your conduct.\n"
+            "**2nd Offence** — A second warning. Continued misconduct may result in removal from the clan.\n"
+            "**3rd Offence** — Permanent ban from both the clan and Discord.\n"
+            "**Serious Offences** — Staff reserve the right to immediately remove any member "
+            "for severe infractions without prior warning."
+        ),
+        accent_colour=GOLD,
+    ))
+    return view
+
+
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
 class InfoPanel(commands.Cog):
@@ -372,6 +430,48 @@ class InfoPanel(commands.Cog):
         await interaction.followup.send(
             embed=success(f"Info panel posted to {target.mention}. Stats will auto-refresh every 2 hours."),
             ephemeral=True,
+        )
+
+
+    @app_commands.command(name="post_rules_panel", description="Post the clan rules to a channel")
+    @app_commands.describe(channel="Channel to post in (defaults to previously configured channel)")
+    @is_mod()
+    async def post_rules_panel(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None):
+        await interaction.response.defer(ephemeral=True)
+
+        db    = self.bot.db
+        guild = interaction.guild
+
+        async with db.execute(
+            "SELECT rules_panel_channel_id FROM guild_config WHERE guild_id = ?",
+            (guild.id,),
+        ) as cur:
+            row = await cur.fetchone()
+
+        stored = row[0] if row else None
+        target = channel or (guild.get_channel(stored) if stored else None)
+        if not target:
+            await interaction.followup.send(
+                embed=error("No channel specified and none previously configured."), ephemeral=True
+            )
+            return
+
+        msg = await target.send(view=_build_rules_view())
+
+        await db.execute(
+            """
+            INSERT INTO guild_config (guild_id, rules_panel_channel_id, rules_message_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                rules_panel_channel_id = excluded.rules_panel_channel_id,
+                rules_message_id       = excluded.rules_message_id
+            """,
+            (guild.id, target.id, msg.id),
+        )
+        await db.commit()
+
+        await interaction.followup.send(
+            embed=success(f"Rules posted to {target.mention}."), ephemeral=True
         )
 
 
