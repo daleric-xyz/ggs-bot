@@ -461,35 +461,54 @@ class AdminPanel(discord.ui.View):
 
     @discord.ui.button(label="View Config", style=discord.ButtonStyle.secondary, emoji="📋", row=1)
     async def view_config(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
         async with interaction.client.db.execute(
             "SELECT * FROM guild_config WHERE guild_id = ?", (interaction.guild_id,)
         ) as cur:
             row  = await cur.fetchone()
             cols = [d[0] for d in cur.description] if cur.description else []
 
-        embed = discord.Embed(title="⚙️ Current Config", colour=GOLD)
-        if row:
-            skip = {
-                "guild_id", "events_board_message_id", "panel_header_message_id",
-                "panel_events_message_id", "panel_comp_message_id",
-                "panel_polls_message_id", "panel_announce_message_id",
-            }
-            for k, v in zip(cols, row):
-                if k in skip:
-                    continue
-                # Resolve channel/role IDs to mentions where possible
-                if v and k.endswith("_channel_id"):
-                    ch = interaction.guild.get_channel(int(v))
-                    display = ch.mention if ch else str(v)
-                elif v and k.endswith("_role_id"):
-                    ro = interaction.guild.get_role(int(v))
-                    display = ro.mention if ro else str(v)
-                else:
-                    display = str(v) if v is not None else "—"
-                embed.add_field(name=k.replace("_", " ").title(), value=display, inline=True)
-        else:
-            embed.description = "No config set yet. Use the buttons above to configure."
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        if not row:
+            await interaction.followup.send(
+                embed=discord.Embed(
+                    title="⚙️ Current Config",
+                    description="No config set yet. Use the buttons above to configure.",
+                    colour=GOLD,
+                ),
+                ephemeral=True,
+            )
+            return
+
+        skip = {
+            "guild_id", "events_board_message_id", "leaderboard_message_id",
+            "leaderboard_info_message_id", "panel_header_message_id",
+            "panel_events_message_id", "panel_comp_message_id",
+            "panel_polls_message_id", "panel_announce_message_id",
+        }
+        fields = []
+        for k, v in zip(cols, row):
+            if k in skip:
+                continue
+            if v and k.endswith("_channel_id"):
+                ch = interaction.guild.get_channel(int(v))
+                display = ch.mention if ch else str(v)
+            elif v and k.endswith("_role_id"):
+                ro = interaction.guild.get_role(int(v))
+                display = ro.mention if ro else str(v)
+            else:
+                display = str(v) if v is not None else "—"
+            fields.append((k.replace("_", " ").title(), display))
+
+        # Discord max 25 fields per embed — split into pages
+        embeds = []
+        for i in range(0, max(1, len(fields)), 25):
+            chunk = fields[i:i + 25]
+            emb   = discord.Embed(title="⚙️ Current Config" if i == 0 else "", colour=GOLD)
+            for name, value in chunk:
+                emb.add_field(name=name, value=value, inline=True)
+            embeds.append(emb)
+
+        await interaction.followup.send(embeds=embeds, ephemeral=True)
 
 
 class Admin(commands.Cog):
