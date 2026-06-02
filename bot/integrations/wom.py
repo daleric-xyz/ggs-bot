@@ -32,6 +32,12 @@ class WOMClient:
             r.raise_for_status()
             return await r.json()
 
+    async def get_group_statistics(self) -> dict:
+        s = await self._session_()
+        async with s.get(f"{BASE}/groups/{self.group_id}/statistics") as r:
+            r.raise_for_status()
+            return await r.json()
+
     async def get_group_competitions(self) -> list[dict]:
         """All competitions for the group (upcoming, ongoing, and recent)."""
         s = await self._session_()

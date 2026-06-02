@@ -165,17 +165,22 @@ class InfoRaiderView(discord.ui.LayoutView):
 
 # ── Static content builders ───────────────────────────────────────────────────
 
-def _build_stats_view(wom_data: dict | None, comp_title: str | None, temple_url: str | None) -> discord.ui.LayoutView:
-    if wom_data:
-        stats   = wom_data.get("statistics", {})
-        members = wom_data.get("memberCount", "—")
-        ehb     = stats.get("ehbSum", 0)
-        ehp     = stats.get("ehpSum", 0)
-        body = (
-            f"**👥 Members:** {members}\n"
-            f"**⚔️ Total EHB:** {ehb:,.1f}h\n"
-            f"**📈 Total EHP:** {ehp:,.1f}h"
-        )
+def _build_stats_view(
+    member_count: int | None,
+    wom_stats: dict | None,
+    comp_title: str | None,
+    temple_url: str | None,
+) -> discord.ui.LayoutView:
+    if member_count is not None:
+        lines = [f"**👥 Members:** {member_count}"]
+        if wom_stats:
+            avg_level  = wom_stats.get("averageStats", {}).get("data", {}).get("skills", {}).get("overall", {}).get("level")
+            maxed_cb   = wom_stats.get("maxedCombatCount")
+            maxed_tot  = wom_stats.get("maxedTotalCount")
+            if avg_level:  lines.append(f"**📊 Avg Total Level:** {avg_level:,}")
+            if maxed_cb:   lines.append(f"**⚔️ Maxed Combat:** {maxed_cb}")
+            if maxed_tot:  lines.append(f"**🏆 Maxed Total:** {maxed_tot}")
+        body = "\n".join(lines)
     else:
         body = "*Clan stats unavailable — WOM not configured or unreachable.*"
 
@@ -339,10 +344,12 @@ class InfoPanel(commands.Cog):
         if not channel:
             return msg_id
 
-        wom_data, comp_title = None, None
+        member_count, wom_stats, comp_title = None, None, None
         if self.bot.wom:
             try:
-                wom_data = await self.bot.wom.get_group()
+                group        = await self.bot.wom.get_group()
+                member_count = group.get("memberCount")
+                wom_stats    = await self.bot.wom.get_group_statistics()
             except Exception as e:
                 log.warning("Info panel WOM fetch failed: %s", e)
 
@@ -357,7 +364,7 @@ class InfoPanel(commands.Cog):
             comp_title = row[0]
 
         temple_url = self.bot.temple.group_url() if self.bot.temple else None
-        view = _build_stats_view(wom_data, comp_title, temple_url)
+        view = _build_stats_view(member_count, wom_stats, comp_title, temple_url)
 
         if msg_id:
             try:
@@ -397,7 +404,7 @@ class InfoPanel(commands.Cog):
             )
             return
 
-        # 1 — Stats (fetch + post)
+        # 1 — Stats (fetched inside _refresh_stats)
         stats_msg_id = await self._refresh_stats(guild, target.id, None)
 
         # 2 — Ranks
