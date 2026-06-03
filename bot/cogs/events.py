@@ -332,9 +332,22 @@ class SignupModal(discord.ui.Modal, title="Event Sign Up"):
             )
             dm_embed.add_field(name="RSN", value=rsn, inline=True)
             dm_embed.add_field(name="Expected Playtime", value=pt, inline=True)
-            await interaction.user.send(embed=dm_embed)
+            dm_embed.set_footer(text="Changed your mind? Use the button below to withdraw.")
+            await interaction.user.send(embed=dm_embed, view=_SignupWithdrawView(self.event_id))
         except discord.Forbidden:
             pass  # User has DMs disabled
+
+
+class _SignupWithdrawView(discord.ui.View):
+    """Attached to the DM confirmation — lets members withdraw their signup."""
+    def __init__(self, event_id: int):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(
+            label="Withdraw Signup",
+            style=discord.ButtonStyle.danger,
+            emoji="❌",
+            custom_id=f"signup:withdraw:{event_id}",
+        ))
 
 
 class _SignupManageView(discord.ui.View):
@@ -525,6 +538,15 @@ class Events(commands.Cog):
         if interaction.type != discord.InteractionType.component:
             return
         custom_id = (interaction.data or {}).get("custom_id", "")
+
+        if custom_id.startswith("signup:withdraw:"):
+            try:
+                event_id = int(custom_id.split(":")[-1])
+            except ValueError:
+                return
+            await self._handle_withdraw(interaction, event_id)
+            return
+
         if not custom_id.startswith("event:signup:"):
             return
         try:
@@ -551,6 +573,36 @@ class Events(commands.Cog):
             )
         else:
             await interaction.response.send_modal(SignupModal(event_id))
+
+    async def _handle_withdraw(self, interaction: discord.Interaction, event_id: int) -> None:
+        db = self.bot.db
+        async with db.execute(
+            "SELECT id FROM event_signups WHERE event_id = ? AND user_id = ?",
+            (event_id, interaction.user.id),
+        ) as cur:
+            row = await cur.fetchone()
+
+        if not row:
+            withdrawn_embed = discord.Embed(
+                title="🚫 Already Withdrawn",
+                description="You don't have an active signup for this event.",
+                colour=discord.Colour.red(),
+            )
+            await interaction.response.edit_message(embed=withdrawn_embed, view=None)
+            return
+
+        await db.execute(
+            "DELETE FROM event_signups WHERE event_id = ? AND user_id = ?",
+            (event_id, interaction.user.id),
+        )
+        await db.commit()
+
+        withdrawn_embed = discord.Embed(
+            title="🚫 Signup Withdrawn",
+            description="Your signup has been removed. Sign up again any time using the button in the events channel.",
+            colour=discord.Colour.red(),
+        )
+        await interaction.response.edit_message(embed=withdrawn_embed, view=None)
 
     # ── Signup slash commands ─────────────────────────────────────────────────
 
