@@ -44,13 +44,14 @@ def _next_monday_midnight() -> datetime:
 async def _pick_from_pool(
     db, guild_id: int, pool_type: str, items: list[dict], exclude: str | None = None
 ) -> dict:
-    """Return the least-recently-used item not excluded from the pool."""
+    """Return a random never-used item if any remain, else the least-recently-used one."""
     async with db.execute(
         """
         SELECT item_name FROM competition_pool
         WHERE guild_id = ? AND pool_type = ? AND excluded = 0
           AND (? IS NULL OR item_name != ?)
-        ORDER BY last_used_at ASC NULLS FIRST
+        ORDER BY (last_used_at IS NOT NULL),
+                 CASE WHEN last_used_at IS NULL THEN RANDOM() ELSE last_used_at END
         LIMIT 1
         """,
         (guild_id, pool_type, exclude, exclude),
@@ -971,7 +972,9 @@ class Competitions(commands.Cog):
             return
 
         db    = self.bot.db
-        start = now.replace(minute=0, second=0, microsecond=0)
+        # WOM and Discord both reject start times that have already passed by the time the
+        # API request lands — a few seconds of processing is enough to trip that. Pad forward.
+        start = now.replace(minute=0, second=0, microsecond=0) + timedelta(minutes=5)
         end   = start + timedelta(days=7)
 
         async with db.execute("SELECT guild_id FROM guild_config") as cur:
