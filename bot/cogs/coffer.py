@@ -229,7 +229,16 @@ class DonateModal(discord.ui.Modal, title="Donate to the Coffer"):
 
         channel = await _log_channel(interaction.client, interaction.guild)
         if channel:
+            async with db.execute(
+                "SELECT mod_role_id, admin_role_id FROM guild_config WHERE guild_id = ?",
+                (interaction.guild_id,),
+            ) as cur:
+                cfg = await cur.fetchone()
+            mention = " ".join(f"<@&{r}>" for r in (cfg or ()) if r) or None
+
             view = coffer_review_container(txn_id, interaction.user.mention, rsn, amount, proof_file.filename)
+            if mention:
+                await channel.send(content=mention)
             msg = await channel.send(view=view, files=[proof_file])
             await db.execute(
                 "UPDATE coffer_transactions SET log_message_id = ?, proof_url = ?, proof_filename = ? WHERE id = ?",
@@ -472,6 +481,7 @@ class Coffer(commands.Cog):
                 pass
 
         await _refresh_donate_panel(interaction.client, interaction.guild)
+        await _refresh_panel(interaction.client, interaction.guild)
         log.info("Coffer donation #%s approved (%s) by %s", txn_id, format_gp(amount), interaction.user)
 
     async def _handle_deny(self, interaction: discord.Interaction, txn_id: int):
