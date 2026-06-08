@@ -220,56 +220,103 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
             )
             return
 
-        await interaction.response.defer(ephemeral=True)
-
         title    = self.title_input.value.strip()
         overview = self.overview.value.strip()
         details  = self.details.value.strip()
+        ping_content = self.ping_content
 
-        disc_event = await interaction.guild.create_scheduled_event(
-            name=title,
-            description=overview or None,
-            start_time=start,
-            end_time=end,
-            entity_type=discord.EntityType.external,
-            location="Online / Discord",
-            privacy_level=discord.PrivacyLevel.guild_only,
+        async def _finalize(inter: discord.Interaction, image_file: discord.File | None):
+            disc_event = await inter.guild.create_scheduled_event(
+                name=title,
+                description=overview or None,
+                start_time=start,
+                end_time=end,
+                entity_type=discord.EntityType.external,
+                location="Online / Discord",
+                privacy_level=discord.PrivacyLevel.guild_only,
+            )
+
+            db = inter.client.db
+            async with db.execute(
+                """
+                INSERT INTO events
+                    (guild_id, discord_event_id, title, description, event_type, start_time, end_time)
+                VALUES (?, ?, ?, ?, 'custom', ?, ?)
+                """,
+                (inter.guild_id, disc_event.id, title, overview,
+                 int(start.timestamp()), int(end.timestamp())),
+            ) as cur:
+                event_id = cur.lastrowid
+            await db.commit()
+
+            async with db.execute(
+                "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
+                (inter.guild_id,),
+            ) as cur:
+                row = await cur.fetchone()
+
+            if row and row[0]:
+                channel = inter.guild.get_channel(row[0])
+                if channel:
+                    view = rich_event_container(
+                        title, overview, start, end, details, signup_event_id=event_id,
+                        image_filename=image_file.filename if image_file else None,
+                    )
+                    msg = await channel.send(
+                        content=ping_content, view=view,
+                        files=[image_file] if image_file else None,
+                    )
+                    await db.execute(
+                        "UPDATE events SET announcement_message_id = ? WHERE id = ?",
+                        (msg.id, event_id),
+                    )
+                    await db.commit()
+
+            await inter.client.get_cog("Events").refresh_board(inter.guild)
+            log.info("Event created: '%s' (guild=%s)", title, inter.guild_id)
+            await inter.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
+
+        await interaction.response.send_message(
+            "Want to feature an image in the event post?",
+            view=_EventImageChoiceView(_finalize),
+            ephemeral=True,
         )
 
-        db = interaction.client.db
-        async with db.execute(
-            """
-            INSERT INTO events
-                (guild_id, discord_event_id, title, description, event_type, start_time, end_time)
-            VALUES (?, ?, ?, ?, 'custom', ?, ?)
-            """,
-            (interaction.guild_id, disc_event.id, title, overview,
-             int(start.timestamp()), int(end.timestamp())),
-        ) as cur:
-            event_id = cur.lastrowid
-        await db.commit()
 
-        async with db.execute(
-            "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
-            (interaction.guild_id,),
-        ) as cur:
-            row = await cur.fetchone()
+class _ImageUploadModal(discord.ui.Modal, title="Add Event Image"):
+    image = discord.ui.Label(
+        text="Image",
+        description="Upload an image to feature in the event post",
+        component=discord.ui.FileUpload(required=True, max_values=1),
+    )
 
-        if row and row[0]:
-            channel = interaction.guild.get_channel(row[0])
-            if channel:
-                view    = rich_event_container(title, overview, start, end, details, signup_event_id=event_id)
-                content = self.ping_content
-                msg     = await channel.send(content=content, view=view)
-                await db.execute(
-                    "UPDATE events SET announcement_message_id = ? WHERE id = ?",
-                    (msg.id, event_id),
-                )
-                await db.commit()
+    def __init__(self, finalize):
+        super().__init__()
+        self.finalize = finalize
 
-        await interaction.client.get_cog("Events").refresh_board(interaction.guild)
-        log.info("Event created: '%s' (guild=%s)", title, interaction.guild_id)
-        await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        attachment = self.image.component.values[0]
+        image_file = discord.File(io.BytesIO(await attachment.read()), filename=attachment.filename)
+        await self.finalize(interaction, image_file)
+
+
+class _EventImageChoiceView(discord.ui.View):
+    """Lets the mod attach an image (or skip) before the event post is sent."""
+    def __init__(self, finalize):
+        super().__init__(timeout=300)
+        self.finalize = finalize
+
+    @discord.ui.button(label="Add Image", style=discord.ButtonStyle.primary, emoji="🖼️")
+    async def add_image(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(_ImageUploadModal(self.finalize))
+        self.stop()
+
+    @discord.ui.button(label="Post Without Image", style=discord.ButtonStyle.secondary, emoji="➡️")
+    async def skip(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        await self.finalize(interaction, None)
+        self.stop()
 
 
 # ── Event signup ──────────────────────────────────────────────────────────────

@@ -138,25 +138,35 @@ def announcement_container(
     body: str,
     author: discord.Member,
     logo_url: str | None = None,
+    image_filename: str | None = None,
 ) -> discord.ui.LayoutView:
     heading = discord.ui.TextDisplay(f"## 📣 {title}")
     header = (
         discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url))
         if logo_url else heading
     )
-    view = discord.ui.LayoutView(timeout=None)
-    container = discord.ui.Container(
+    children: list[discord.ui.Item] = [
         header,
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(body),
+    ]
+
+    if image_filename:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")),
+        ]
+
+    children += [
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(
             f"-# Posted by {author.display_name} • "
             f"{discord.utils.format_dt(discord.utils.utcnow(), 'F')}"
         ),
-        accent_colour=GOLD,
-    )
-    view.add_item(container)
+    ]
+
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(*children, accent_colour=GOLD))
     return view
 
 
@@ -276,6 +286,7 @@ def rich_event_container(
     end: datetime,
     details: str,
     signup_event_id: int | None = None,
+    image_filename: str | None = None,
 ) -> discord.ui.LayoutView:
     """Container for structured event posts.
 
@@ -291,6 +302,15 @@ def rich_event_container(
         discord.ui.TextDisplay(f"## {title}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(overview),
+    ]
+
+    if image_filename:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")),
+        ]
+
+    children += [
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(
             f"**📅 Event Duration**\n"
@@ -334,6 +354,7 @@ def event_announce_container(
     location: str | None = None,
     event_url: str | None = None,
     signup_event_id: int | None = None,
+    image_filename: str | None = None,
 ) -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
 
@@ -354,6 +375,12 @@ def event_announce_container(
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay(description),
+        ]
+
+    if image_filename:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")),
         ]
 
     if event_url:

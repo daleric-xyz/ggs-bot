@@ -1,4 +1,6 @@
 """Single persistent control panel — one message, all panels combined in one LayoutView."""
+import io
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -493,6 +495,11 @@ class AnnouncementChannelView(discord.ui.View):
 class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
     ann_title = discord.ui.TextInput(label="Title", max_length=100)
     body      = discord.ui.TextInput(label="Body", style=discord.TextStyle.paragraph, max_length=2000)
+    image     = discord.ui.Label(
+        text="Image (optional)",
+        description="Attach an image to feature in the announcement",
+        component=discord.ui.FileUpload(required=False, max_values=1),
+    )
 
     def __init__(self, channel_id: int, ping_content: str | None = None):
         super().__init__()
@@ -505,14 +512,23 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
             await interaction.response.send_message(embed=error("Channel not found."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
+
+        files: list[discord.File] = []
+        image_filename: str | None = None
+        upload = self.image.component
+        if upload.values:
+            attachment = upload.values[0]
+            image_filename = attachment.filename
+            files.append(discord.File(io.BytesIO(await attachment.read()), filename=image_filename))
+
         view = announcement_container(
             self.ann_title.value.strip(), self.body.value.strip(), interaction.user,
             logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
+            image_filename=image_filename,
         )
         if LOGO_PATH.exists():
-            await channel.send(content=self.ping_content, view=view, file=discord.File(str(LOGO_PATH), filename="clan_logo.png"))
-        else:
-            await channel.send(content=self.ping_content, view=view)
+            files.append(discord.File(str(LOGO_PATH), filename="clan_logo.png"))
+        await channel.send(content=self.ping_content, view=view, files=files or None)
         await interaction.followup.send(embed=success(f"Announcement posted to {channel.mention}."), ephemeral=True)
 
 
