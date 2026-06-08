@@ -497,7 +497,6 @@ def coffer_panel_container(balance: int, cap: int, holders: list[tuple[str, int]
         discord.ui.TextDisplay(f"**Staff Holdings**\n{lines}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.ActionRow(
-            discord.ui.Button(label="Record Withdrawal", style=discord.ButtonStyle.primary, emoji="📤", custom_id="coffer:withdraw"),
             discord.ui.Button(label="Empty Coffer", style=discord.ButtonStyle.primary, emoji="🪣", custom_id="coffer:empty"),
             discord.ui.Button(label="Adjust My Holdings", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="coffer:adjust"),
         ),
@@ -564,7 +563,7 @@ def coffer_review_container(
 
 
 def coffer_log_container(heading: str, lines: list[str], performed_by: str) -> discord.ui.LayoutView:
-    """Generic record for staff coffer actions (withdrawals, empties, adjustments)."""
+    """Generic record for staff coffer actions (empties, adjustments)."""
     view = discord.ui.LayoutView(timeout=None)
     container = discord.ui.Container(
         discord.ui.TextDisplay(f"## {heading}"),

@@ -271,22 +271,6 @@ class _DenyReasonModal(discord.ui.Modal, title="Deny Donation"):
 
 # ── Staff action modals ────────────────────────────────────────────────────────
 
-class _WithdrawModal(discord.ui.Modal, title="Record Withdrawal"):
-    amount_input = discord.ui.TextInput(label="Amount Withdrawn", placeholder="e.g. 5m, 500k")
-    reason = discord.ui.TextInput(
-        label="Reason", style=discord.TextStyle.paragraph, max_length=300, required=False,
-        placeholder="e.g. Bought raid supplies for the giveaway",
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        amount = parse_amount(self.amount_input.value)
-        if amount is None:
-            await interaction.response.send_message(embed=error("Invalid amount. Try formats like `5m` or `500k`."), ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True)
-        await interaction.client.get_cog("Coffer")._finish_withdraw(interaction, amount, self.reason.value.strip())
-
-
 class _EmptyModal(discord.ui.Modal, title="Empty Coffer"):
     amount_input = discord.ui.TextInput(label="Amount Withdrawn From Coffer", placeholder="e.g. 10m, 500k")
 
@@ -417,9 +401,6 @@ class Coffer(commands.Cog):
 
         if action == "donate":
             await interaction.response.send_modal(DonateModal())
-        elif action == "withdraw":
-            if await self._require_mod(interaction):
-                await interaction.response.send_modal(_WithdrawModal())
         elif action == "empty":
             if await self._require_mod(interaction):
                 await interaction.response.send_modal(_EmptyModal())
@@ -573,29 +554,6 @@ class Coffer(commands.Cog):
             await msg.edit(view=view)
 
     # ── Staff action handlers ─────────────────────────────────────────────────
-
-    async def _finish_withdraw(self, interaction: discord.Interaction, amount: int, reason: str):
-        db = interaction.client.db
-        holder_id, name, balance = await _get_or_create_holder(db, interaction.guild_id, interaction.user)
-        new_balance = balance - amount
-        await db.execute("UPDATE coffer_holders SET balance = ? WHERE id = ?", (new_balance, holder_id))
-        await db.execute(
-            "INSERT INTO coffer_transactions (guild_id, type, user_id, amount, status, reason, handled_by, handled_at) "
-            "VALUES (?, 'withdrawal', ?, ?, 'logged', ?, ?, unixepoch())",
-            (interaction.guild_id, interaction.user.id, amount, reason or None, interaction.user.id),
-        )
-        await db.commit()
-
-        lines = [f"**Holder** {name}", f"**Amount** {format_gp(amount)}", f"**New Balance** {format_gp(new_balance)}"]
-        if reason:
-            lines.append(f"**Reason** {reason}")
-        await self._post_log(interaction, "📤 Withdrawal Recorded", lines)
-
-        await interaction.followup.send(
-            embed=success(f"Logged a withdrawal of **{format_gp(amount)}**. Your holdings are now **{format_gp(new_balance)}**."),
-            ephemeral=True,
-        )
-        await _refresh_panel(interaction.client, interaction.guild)
 
     async def _finish_empty(self, interaction: discord.Interaction, amount: int):
         db = interaction.client.db
