@@ -10,6 +10,7 @@ import discord
 
 from bot.utils.wiki import sprite
 from bot.utils.embeds import GOLD
+from bot.utils.coffer import format_gp
 
 
 PANEL_ICONS = {
@@ -433,4 +434,138 @@ def _rebuild_with_text(message: discord.Message, new_text: str) -> discord.ui.La
     else:
         body = discord.ui.TextDisplay(new_text)
     view.add_item(discord.ui.Container(body, accent_colour=accent))
+    return view
+
+
+# ── Clan coffer ────────────────────────────────────────────────────────────────
+
+def coffer_donate_container(balance: int, cap: int) -> discord.ui.LayoutView:
+    """Public donation channel — shows the live coffer total and a Donate button."""
+    full = balance >= cap
+    status = "🔴 **The coffer is currently full** — donations are paused until staff empty it." if full else (
+        f"There's room for **{format_gp(cap - balance)}** more before the coffer is full."
+    )
+
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(
+        discord.ui.TextDisplay("## 💰 Clan Coffer"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(
+            f"**Current Balance** {format_gp(balance)} / {format_gp(cap)}\n{status}"
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(
+            "Want to chip in? Click **Donate** below — you'll need your RSN, the amount you "
+            "handed over, and a screenshot of the trade as proof. Staff will review and log it shortly after."
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.ActionRow(
+            discord.ui.Button(
+                label="Donate", style=discord.ButtonStyle.success, emoji="💰",
+                custom_id="coffer:donate",
+            )
+        ),
+        accent_colour=GOLD,
+    )
+    view.add_item(container)
+    return view
+
+
+def coffer_panel_container(balance: int, cap: int, holders: list[tuple[str, int]]) -> discord.ui.LayoutView:
+    """Staff coffer management panel — totals, holdings breakdown, and action buttons."""
+    pct = min(100, round(balance / cap * 100)) if cap else 0
+    filled = round(pct / 10)
+    bar = "🟩" * filled + "⬜" * (10 - filled)
+
+    if holders:
+        lines = "\n".join(f"**{name}** — {format_gp(amount)}" for name, amount in holders)
+    else:
+        lines = "_No holders recorded._"
+
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(
+        discord.ui.TextDisplay("## 💰 Coffer Management"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(
+            f"**In-Game Coffer** {format_gp(balance)} / {format_gp(cap)}\n{bar}  {pct}%"
+        ),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(f"**Staff Holdings**\n{lines}"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.ActionRow(
+            discord.ui.Button(label="Record Withdrawal", style=discord.ButtonStyle.primary, emoji="📤", custom_id="coffer:withdraw"),
+            discord.ui.Button(label="Empty Coffer", style=discord.ButtonStyle.primary, emoji="🪣", custom_id="coffer:empty"),
+            discord.ui.Button(label="Adjust My Holdings", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="coffer:adjust"),
+        ),
+        accent_colour=GOLD,
+    )
+    view.add_item(container)
+    return view
+
+
+def coffer_review_container(
+    txn_id: int,
+    donor_name: str,
+    rsn: str,
+    amount: int,
+    proof_filename: str,
+    status: str = "pending",
+    handled_by: str | None = None,
+    reason: str | None = None,
+) -> discord.ui.LayoutView:
+    """Donation record posted to the (private) transaction log — doubles as the review queue."""
+    lines = [
+        f"**Donor** {donor_name}",
+        f"**RSN** {rsn}",
+        f"**Amount** {format_gp(amount)}",
+    ]
+
+    if status == "approved":
+        heading = "## ✅ Donation Approved"
+        colour  = discord.Colour.green()
+        lines.append(f"**Approved by** {handled_by}")
+    elif status == "denied":
+        heading = "## ❌ Donation Denied"
+        colour  = discord.Colour.red()
+        lines.append(f"**Denied by** {handled_by}")
+        if reason:
+            lines.append(f"**Reason** {reason}")
+    else:
+        heading = "## 💰 Donation Pending Review"
+        colour  = GOLD
+
+    children: list[discord.ui.Item] = [
+        discord.ui.TextDisplay(heading),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay("\n".join(lines)),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{proof_filename}")),
+    ]
+
+    if status == "pending":
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.ActionRow(
+                discord.ui.Button(label="Approve", style=discord.ButtonStyle.success, emoji="✅", custom_id=f"coffer:approve:{txn_id}"),
+                discord.ui.Button(label="Deny", style=discord.ButtonStyle.danger, emoji="❌", custom_id=f"coffer:deny:{txn_id}"),
+            ),
+        ]
+
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(*children, accent_colour=colour))
+    return view
+
+
+def coffer_log_container(heading: str, lines: list[str], performed_by: str) -> discord.ui.LayoutView:
+    """Generic record for staff coffer actions (withdrawals, empties, adjustments)."""
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(
+        discord.ui.TextDisplay(f"## {heading}"),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay("\n".join(lines)),
+        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+        discord.ui.TextDisplay(f"-# Logged by {performed_by} • {discord.utils.format_dt(discord.utils.utcnow(), 'F')}"),
+        accent_colour=GOLD,
+    )
+    view.add_item(container)
     return view

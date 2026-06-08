@@ -25,6 +25,7 @@ COGS = [
     "bot.cogs.leaderboard",
     "bot.cogs.misc",
     "bot.cogs.info_panel",
+    "bot.cogs.coffer",
 ]
 
 

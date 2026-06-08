@@ -220,6 +220,57 @@ class AdminAppTicketView(discord.ui.View):
         await interaction.response.send_message(embed=success(f"Tickets category → **{category.name}**"), ephemeral=True)
 
 
+# ── Coffer configuration ──────────────────────────────────────────────────────
+
+class AdminCofferView(discord.ui.View):
+    """Channel selects for the clan coffer feature — each saves immediately when picked."""
+
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="💰 Donation channel (members click Donate here)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=0,
+    )
+    async def donate_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"coffer_donate_channel_id": channel.id, "coffer_donate_message_id": None})
+        await interaction.response.send_message(
+            embed=success(f"Coffer donation channel → {channel.mention}\nUse `/post_coffer_donate_panel` to post it."),
+            ephemeral=True,
+        )
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📜 Transaction log channel (staff only — donation review + records post here)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=1,
+    )
+    async def log_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"coffer_log_channel_id": channel.id})
+        await interaction.response.send_message(embed=success(f"Coffer transaction log channel → {channel.mention}"), ephemeral=True)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📊 Coffer management panel channel (staff only)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=2,
+    )
+    async def panel_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"coffer_panel_channel_id": channel.id, "coffer_panel_message_id": None})
+        await interaction.response.send_message(
+            embed=success(f"Coffer management panel channel → {channel.mention}\nUse `/post_coffer_panel` to post it."),
+            ephemeral=True,
+        )
+
+
 # ── Integrations configuration ────────────────────────────────────────────────
 
 class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
@@ -356,6 +407,19 @@ class AdminPanel(discord.ui.View):
             colour=GOLD,
         )
         await interaction.response.send_message(embed=embed, view=AdminAppTicketView(), ephemeral=True)
+
+    @discord.ui.button(label="Coffer", style=discord.ButtonStyle.primary, emoji="💰", row=1)
+    async def coffer(self, interaction: discord.Interaction, _: discord.ui.Button):
+        embed = discord.Embed(
+            title="💰 Configure Clan Coffer",
+            description=(
+                "Pick channels for the donation panel, the staff transaction log, and the "
+                "coffer management panel. Selections save immediately.\n\n"
+                "Once set, post the panels with `/post_coffer_donate_panel` and `/post_coffer_panel`."
+            ),
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminCofferView(), ephemeral=True)
 
     @discord.ui.button(label="Debug", style=discord.ButtonStyle.secondary, emoji="🔍", row=1)
     async def debug(self, interaction: discord.Interaction, _: discord.ui.Button):

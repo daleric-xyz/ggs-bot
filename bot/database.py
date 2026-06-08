@@ -36,7 +36,45 @@ CREATE TABLE IF NOT EXISTS guild_config (
     ticket_log_channel_id           INTEGER,
     leaderboard_channel_id          INTEGER,
     leaderboard_info_message_id     INTEGER,
-    leaderboard_message_id          INTEGER
+    leaderboard_message_id          INTEGER,
+    coffer_donate_channel_id        INTEGER,
+    coffer_donate_message_id        INTEGER,
+    coffer_log_channel_id           INTEGER,
+    coffer_panel_channel_id         INTEGER,
+    coffer_panel_message_id         INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS coffer_state (
+    guild_id      INTEGER PRIMARY KEY,
+    balance       INTEGER NOT NULL DEFAULT 0,
+    cap           INTEGER NOT NULL DEFAULT 50000000,
+    full_notified INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS coffer_holders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id    INTEGER NOT NULL,
+    user_id     INTEGER,
+    name        TEXT    NOT NULL,
+    balance     INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(guild_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS coffer_transactions (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id      INTEGER NOT NULL,
+    type          TEXT    NOT NULL,
+    user_id       INTEGER,
+    rsn           TEXT,
+    amount        INTEGER NOT NULL,
+    proof_url     TEXT,
+    proof_filename TEXT,
+    status        TEXT    NOT NULL DEFAULT 'pending',
+    reason        TEXT,
+    log_message_id INTEGER,
+    handled_by    INTEGER,
+    created_at    INTEGER DEFAULT (unixepoch()),
+    handled_at    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -168,6 +206,11 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN info_raider_message_id         INTEGER",
     "ALTER TABLE guild_config ADD COLUMN rules_panel_channel_id         INTEGER",
     "ALTER TABLE guild_config ADD COLUMN rules_message_id               INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN coffer_donate_channel_id       INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN coffer_donate_message_id       INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN coffer_log_channel_id          INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN coffer_panel_channel_id        INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN coffer_panel_message_id        INTEGER",
 ]
 
 
