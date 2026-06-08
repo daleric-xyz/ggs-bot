@@ -288,6 +288,7 @@ def rich_event_container(
     details: str,
     signup_event_id: int | None = None,
     image_filename: str | None = None,
+    logo_url: str | None = None,
 ) -> discord.ui.LayoutView:
     """Container for structured event posts.
 
@@ -299,19 +300,16 @@ def rich_event_container(
     """
     view = discord.ui.LayoutView(timeout=None)
 
+    heading = discord.ui.TextDisplay(f"## {title}")
+    header = (
+        discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url))
+        if logo_url else heading
+    )
+
     children: list[discord.ui.Item] = [
-        discord.ui.TextDisplay(f"## {title}"),
+        header,
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(overview),
-    ]
-
-    if image_filename:
-        children += [
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")),
-        ]
-
-    children += [
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(
             f"**📅 Event Duration**\n"
@@ -324,6 +322,12 @@ def rich_event_container(
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay(details),
+        ]
+
+    if image_filename:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")),
         ]
 
     children += [

@@ -3,6 +3,7 @@ import csv
 import io
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -11,6 +12,8 @@ from discord.ext import commands, tasks
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import EventsBoardView, events_board_container, event_announce_container, rich_event_container
+
+LOGO_PATH = Path("assets/clan_logo.png")
 
 log = logging.getLogger("ggs-bot")
 
@@ -261,12 +264,16 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                     view = rich_event_container(
                         title, overview, start, end, details, signup_event_id=event_id,
                         image_filename=image_file.filename if image_file else None,
+                        logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
                     )
+                    files = [image_file] if image_file else []
+                    if LOGO_PATH.exists():
+                        files.append(discord.File(str(LOGO_PATH), filename="clan_logo.png"))
                     if ping_content:
                         await channel.send(content=ping_content)
                     msg = await channel.send(
                         view=view,
-                        files=[image_file] if image_file else None,
+                        files=files or None,
                     )
                     await db.execute(
                         "UPDATE events SET announcement_message_id = ? WHERE id = ?",
