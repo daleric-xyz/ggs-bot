@@ -262,8 +262,10 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                         title, overview, start, end, details, signup_event_id=event_id,
                         image_filename=image_file.filename if image_file else None,
                     )
+                    if ping_content:
+                        await channel.send(content=ping_content)
                     msg = await channel.send(
-                        content=ping_content, view=view,
+                        view=view,
                         files=[image_file] if image_file else None,
                     )
                     await db.execute(

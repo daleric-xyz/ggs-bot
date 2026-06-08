@@ -528,7 +528,9 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
         )
         if LOGO_PATH.exists():
             files.append(discord.File(str(LOGO_PATH), filename="clan_logo.png"))
-        await channel.send(content=self.ping_content, view=view, files=files or None)
+        if self.ping_content:
+            await channel.send(content=self.ping_content)
+        await channel.send(view=view, files=files or None)
         await interaction.followup.send(embed=success(f"Announcement posted to {channel.mention}."), ephemeral=True)
 
 
