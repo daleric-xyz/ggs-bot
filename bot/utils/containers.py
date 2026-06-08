@@ -501,6 +501,9 @@ def coffer_panel_container(balance: int, cap: int, holders: list[tuple[str, int]
             discord.ui.Button(label="Empty Coffer", style=discord.ButtonStyle.primary, emoji="🪣", custom_id="coffer:empty"),
             discord.ui.Button(label="Adjust My Holdings", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="coffer:adjust"),
         ),
+        discord.ui.ActionRow(
+            discord.ui.Button(label="Adjust Coffer Balance", style=discord.ButtonStyle.secondary, emoji="🛠️", custom_id="coffer:adjust_coffer"),
+        ),
         accent_colour=GOLD,
     )
     view.add_item(container)

@@ -320,6 +320,27 @@ class _AdjustModal(discord.ui.Modal, title="Adjust My Holdings"):
         await interaction.client.get_cog("Coffer")._finish_adjust(interaction, amount, self.reason.value.strip())
 
 
+class _AdjustCofferModal(discord.ui.Modal, title="Adjust Coffer Balance"):
+    amount_input = discord.ui.TextInput(
+        label="Adjustment (+/-)",
+        placeholder="e.g. +5m if someone donated in-game, -2.5m if it doesn't match",
+    )
+    reason = discord.ui.TextInput(
+        label="Reason", style=discord.TextStyle.paragraph, max_length=300,
+        placeholder="e.g. Reconciling against an in-game deposit/withdrawal that bypassed the bot",
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        amount = parse_signed_amount(self.amount_input.value)
+        if amount is None:
+            await interaction.response.send_message(
+                embed=error("Invalid amount. Try formats like `+5m` or `-500k`."), ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        await interaction.client.get_cog("Coffer")._finish_adjust_coffer(interaction, amount, self.reason.value.strip())
+
+
 # ── Cog ────────────────────────────────────────────────────────────────────────
 
 class Coffer(commands.Cog):
@@ -405,6 +426,9 @@ class Coffer(commands.Cog):
         elif action == "adjust":
             if await self._require_mod(interaction):
                 await interaction.response.send_modal(_AdjustModal())
+        elif action == "adjust_coffer":
+            if await self._require_mod(interaction):
+                await interaction.response.send_modal(_AdjustCofferModal())
         elif action == "approve" and len(parts) == 3:
             await self._handle_approve(interaction, int(parts[2]))
         elif action == "deny" and len(parts) == 3:
@@ -639,6 +663,41 @@ class Coffer(commands.Cog):
             ephemeral=True,
         )
         await _refresh_panel(interaction.client, interaction.guild)
+
+    async def _finish_adjust_coffer(self, interaction: discord.Interaction, amount: int, reason: str):
+        db = interaction.client.db
+        balance, cap = await _coffer_state(db, interaction.guild_id)
+        new_balance = max(0, min(cap, balance + amount))
+
+        await db.execute(
+            "INSERT INTO coffer_state (guild_id, balance) VALUES (?, ?) "
+            "ON CONFLICT(guild_id) DO UPDATE SET balance = ?, full_notified = CASE WHEN ? < cap THEN 0 ELSE full_notified END",
+            (interaction.guild_id, new_balance, new_balance, new_balance),
+        )
+        await db.execute(
+            "INSERT INTO coffer_transactions (guild_id, type, user_id, amount, status, reason, handled_by, handled_at) "
+            "VALUES (?, 'coffer_adjustment', ?, ?, 'logged', ?, ?, unixepoch())",
+            (interaction.guild_id, interaction.user.id, amount, reason, interaction.user.id),
+        )
+        await db.commit()
+
+        sign = "+" if amount > 0 else "-"
+        lines = [
+            f"**Adjusted by** {interaction.user.mention}",
+            f"**Adjustment** {sign}{format_gp(abs(amount))}",
+            f"**New Coffer Balance** {format_gp(new_balance)} / {format_gp(cap)}",
+            f"**Reason** {reason}",
+        ]
+        await self._post_log(interaction, "🛠️ Coffer Balance Adjusted", lines)
+
+        await interaction.followup.send(
+            embed=success(f"Adjusted the coffer balance by **{sign}{format_gp(abs(amount))}**. New balance: **{format_gp(new_balance)} / {format_gp(cap)}**."),
+            ephemeral=True,
+        )
+        await _refresh_panel(interaction.client, interaction.guild)
+        await _refresh_donate_panel(interaction.client, interaction.guild)
+        if new_balance >= cap:
+            await _notify_coffer_full(interaction.client, interaction.guild)
 
     async def _post_log(self, interaction: discord.Interaction, heading: str, lines: list[str]) -> None:
         channel = await _log_channel(interaction.client, interaction.guild)
