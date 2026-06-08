@@ -50,6 +50,16 @@ A single persistent message posted to a staff channel containing all management 
 - Post a formatted announcement to any channel (defaults to configured announcements channel, overridable per post)
 - `/announce` for quick access without going through the panel
 
+### Clan Coffer
+- Public **Donate** button collects RSN, amount (supports shorthand like `5m`/`500k`), and a proof screenshot via DM-style modal flow
+- Donation requests post to a private staff log channel (pinging the configured Mod/Admin roles) with **Approve**/**Deny** buttons; donors are DM'd the outcome (denials include a staff-written reason)
+- Central in-game coffer balance is tracked and capped at 50M — staff and donors are notified when it's full, and donations are blocked until it's emptied
+- **Empty Coffer** moves GP from the central coffer into the acting staff member's personal holdings ledger
+- **Adjust My Holdings** lets staff reconcile their personal holdings with a signed delta (`+5m`/`-2.5m`) and a reason
+- **Adjust Coffer Balance** lets staff correct the tracked central balance when GP enters/leaves the in-game coffer outside the bot's flows
+- Staff coffer panel shows the live balance/cap progress bar and a per-staff holdings breakdown; both panels auto-refresh after relevant actions
+- Every donation, approval/denial, empty, and adjustment is logged to the staff log channel with who/what/when
+
 ### Clan Applications
 - Persistent panel in the applications channel with an **Apply Now** button
 - Single modal with 5 questions: RS username, time zone, total level, PvM experience, events interest & how they heard about us
@@ -73,6 +83,7 @@ A single persistent message posted to a staff channel containing all management 
 | Channels | Events announcements, events board, reminders, announcements, leaderboard |
 | Roles | Mod, Admin, Non-Member (auto-assigned on join, removed on approval), Member/Sapphire (granted on approval) |
 | Applications & Tickets | Applications panel channel, staff review channel, ticket panel channel, ticket transcripts channel, ticket channels category |
+| Coffer | Donate channel (public), log channel (private staff review/transaction log), panel channel (staff coffer management panel) |
 | Integrations | WOM Group ID, TempleOSRS Group ID |
 | Post Control Panel | Posts/reposts the management panel to a channel (remembers the channel) |
 | Backup DB | Sends the current SQLite database as a timestamped file attachment |
@@ -155,6 +166,7 @@ python -m bot.main
 8. **Channels** → set the leaderboard channel, then click **Post Leaderboard** in the panel to initialise it
 9. `/application_panel` → posts the Apply Now panel in the configured applications channel
 10. `/ticket_panel` → posts the ticket select menu in the configured ticket channel
+11. **Coffer** → set the donate, log, and panel channels, then run `/post_coffer_donate_panel` and `/post_coffer_panel` to post the public donate button and staff management panel
 
 ---
 
@@ -186,6 +198,8 @@ python -m bot.main
 | `/ticket_add <user>` | Add a user to the ticket |
 | `/ticket_remove <user>` | Remove a user from the ticket |
 | `/ticket_delete` | Delete the ticket channel (with confirmation) |
+| `/post_coffer_donate_panel` | Post the public Donate to the Coffer panel to the configured donate channel |
+| `/post_coffer_panel` | Post the staff coffer management panel to the configured panel channel |
 
 ---
 
@@ -205,7 +219,8 @@ ggs-bot/
 │   │   ├── polls.py             # /poll — button voting, auto-close
 │   │   ├── applications.py      # Apply Now panel, single modal, staff review, auto non-member role
 │   │   ├── leaderboard.py       # Clan points leaderboard, auto-awards from competitions
-│   │   └── tickets.py           # Ticket panel, private channels, transcripts
+│   │   ├── tickets.py           # Ticket panel, private channels, transcripts
+│   │   └── coffer.py            # Clan coffer — donations, staff holdings, transaction log
 │   ├── integrations/
 │   │   ├── wom.py               # Wise Old Man API client
 │   │   └── temple.py            # TempleOSRS API client
@@ -213,6 +228,7 @@ ggs-bot/
 │       ├── checks.py            # is_mod() decorator + check_is_mod() helper
 │       ├── embeds.py            # Shared embed builders and colour palette
 │       ├── containers.py        # Components v2 LayoutView builders
+│       ├── coffer.py            # GP amount parsing/formatting helpers (e.g. "5m" → 5,000,000)
 │       └── wiki.py              # OSRS wiki sprite URLs
 ├── data/
 │   ├── bosses.json              # 67 bosses with WOM metric, wiki image, accent colour

@@ -452,6 +452,9 @@ class AdminPanel(discord.ui.View):
             ("applications_review_channel_id",  "App Review",          ["view_channel", "send_messages", "embed_links"]),
             ("ticket_panel_channel_id",         "Ticket Panel",        ["view_channel", "send_messages", "embed_links", "attach_files"]),
             ("ticket_log_channel_id",           "Ticket Logs",         ["view_channel", "send_messages", "embed_links", "attach_files"]),
+            ("coffer_donate_channel_id",        "Coffer Donate",       ["view_channel", "send_messages", "embed_links"]),
+            ("coffer_log_channel_id",           "Coffer Log",          ["view_channel", "send_messages", "embed_links", "attach_files"]),
+            ("coffer_panel_channel_id",         "Coffer Panel",        ["view_channel", "send_messages", "embed_links"]),
         ]
 
         for key, label, perms in CHANNEL_CHECKS:

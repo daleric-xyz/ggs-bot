@@ -391,6 +391,19 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 ),
                 inline=False,
             ).add_field(
+                name="💰 Clan Coffer",
+                value=(
+                    "Members donate via a public **Donate** button (RSN, amount, proof screenshot); requests post to "
+                    "the staff log channel for **Approve**/**Deny**.\n"
+                    "Staff coffer panel: **Empty Coffer** (move GP from the in-game coffer into your personal holdings), "
+                    "**Adjust My Holdings** (correct your personal ledger with `+5m`/`-2.5m`), and **Adjust Coffer Balance** "
+                    "(correct the central in-game balance when GP moves outside the bot's flows).\n"
+                    "The coffer is capped at 50M — donations pause and staff are pinged when it's full.\n"
+                    "Setup: `/admin` → **Coffer** to set the donate/log/panel channels, then run "
+                    "`/post_coffer_donate_panel` and `/post_coffer_panel`."
+                ),
+                inline=False,
+            ).add_field(
                 name="⚙️ First-time setup",
                 value=(
                     "1. `/admin` → **Roles** — set Mod, Admin, Non-Member, Member roles\n"
@@ -399,7 +412,9 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "4. `/admin` → **Post Control Panel** — post this panel to your staff channel\n"
                     "5. **Post Leaderboard** — initialise the leaderboard in its channel\n"
                     "6. `/application_panel` — post the Apply Now button in your applications channel\n"
-                    "7. `/ticket_panel` — post the ticket menu in your tickets channel"
+                    "7. `/ticket_panel` — post the ticket menu in your tickets channel\n"
+                    "8. `/admin` → **Coffer** — set donate/log/panel channels, then run `/post_coffer_donate_panel` "
+                    "and `/post_coffer_panel`"
                 ),
                 inline=False,
             ),
