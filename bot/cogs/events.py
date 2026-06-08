@@ -331,7 +331,11 @@ class _EventImageChoiceView(discord.ui.View):
 # ── Event signup ──────────────────────────────────────────────────────────────
 
 class SignupModal(discord.ui.Modal, title="Event Sign Up"):
-    rsn = discord.ui.TextInput(label="RSN", max_length=12)
+    rsn = discord.ui.TextInput(
+        label="RSN(s)",
+        placeholder="Main, Alt1, Alt2 — list all accounts you might play on",
+        max_length=80,
+    )
     playtime = discord.ui.TextInput(
         label="Expected Playtime",
         placeholder="e.g. Friday evening, all day Saturday",
