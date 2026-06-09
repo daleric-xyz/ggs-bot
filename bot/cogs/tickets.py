@@ -2,6 +2,7 @@
 import html as html_module
 import io
 import logging
+import re
 
 import discord
 from discord import app_commands
@@ -95,6 +96,17 @@ async def generate_transcript(channel: discord.TextChannel) -> tuple[discord.Fil
     )
 
 
+# ── Channel name helpers ───────────────────────────────────────────────────────
+
+def _slug(display_name: str, max_len: int = 20) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-")
+    return s[:max_len].strip("-") or "user"
+
+def _channel_name(ticket_type: str, display_name: str, ticket_num: int, *, closed: bool = False) -> str:
+    base = f"{ticket_type}-{_slug(display_name)}-{ticket_num:04d}"
+    return f"closed-{base}" if closed else base
+
+
 # ── Ticket creation helper (also called from applications.py) ──────────────────
 
 async def create_ticket(
@@ -140,7 +152,7 @@ async def create_ticket(
         )
 
     channel = await guild.create_text_channel(
-        name=f"{ticket_type}-{ticket_num:04d}",
+        name=_channel_name(ticket_type, user.display_name, ticket_num),
         category=category,
         overwrites=overwrites,
         topic=f"Ticket #{ticket_num:04d} | {user.display_name} | {ticket_type.title()} | {description[:80]}",
@@ -254,7 +266,7 @@ class TicketCloseView(discord.ui.View):
 
     async def _close(self, interaction: discord.Interaction):
         async with interaction.client.db.execute(
-            "SELECT user_id, status FROM tickets WHERE id = ?", (self.ticket_id,)
+            "SELECT user_id, status, ticket_type, ticket_number FROM tickets WHERE id = ?", (self.ticket_id,)
         ) as cur:
             row = await cur.fetchone()
 
@@ -276,6 +288,12 @@ class TicketCloseView(discord.ui.View):
             (interaction.user.id, self.ticket_id),
         )
         await interaction.client.db.commit()
+
+        if user:
+            try:
+                await interaction.channel.edit(name=_channel_name(row[2], user.display_name, row[3], closed=True))
+            except discord.HTTPException:
+                pass
 
         await interaction.response.defer()
 
@@ -375,7 +393,7 @@ class TicketControlsView(discord.ui.View):
             return
 
         async with interaction.client.db.execute(
-            "SELECT user_id, status FROM tickets WHERE id = ?", (self.ticket_id,)
+            "SELECT user_id, status, ticket_type, ticket_number FROM tickets WHERE id = ?", (self.ticket_id,)
         ) as cur:
             row = await cur.fetchone()
 
@@ -397,6 +415,12 @@ class TicketControlsView(discord.ui.View):
             (self.ticket_id,),
         )
         await interaction.client.db.commit()
+
+        if user:
+            try:
+                await interaction.channel.edit(name=_channel_name(row[2], user.display_name, row[3]))
+            except discord.HTTPException:
+                pass
 
         # Re-enable the Close button on the welcome message
         async with interaction.client.db.execute(
@@ -528,7 +552,7 @@ class Tickets(commands.Cog):
         ticket_id = row[0]
 
         async with interaction.client.db.execute(
-            "SELECT user_id, welcome_message_id FROM tickets WHERE id = ?", (ticket_id,)
+            "SELECT user_id, welcome_message_id, ticket_type, ticket_number FROM tickets WHERE id = ?", (ticket_id,)
         ) as cur:
             t = await cur.fetchone()
 
@@ -555,6 +579,12 @@ class Tickets(commands.Cog):
             except Exception:
                 pass
 
+        if user and t:
+            try:
+                await interaction.channel.edit(name=_channel_name(t[2], user.display_name, t[3], closed=True))
+            except discord.HTTPException:
+                pass
+
         await interaction.response.send_message(embed=discord.Embed(
             description=f"🔒 Ticket closed by {interaction.user.mention}.", colour=0xED4245
         ))
@@ -579,7 +609,7 @@ class Tickets(commands.Cog):
         ticket_id = row[0]
 
         async with interaction.client.db.execute(
-            "SELECT user_id, welcome_message_id FROM tickets WHERE id = ?", (ticket_id,)
+            "SELECT user_id, welcome_message_id, ticket_type, ticket_number FROM tickets WHERE id = ?", (ticket_id,)
         ) as cur:
             t = await cur.fetchone()
 
@@ -594,6 +624,12 @@ class Tickets(commands.Cog):
             "UPDATE tickets SET status = 'open', closed_by = NULL, closed_at = NULL WHERE id = ?", (ticket_id,)
         )
         await interaction.client.db.commit()
+
+        if user and t:
+            try:
+                await interaction.channel.edit(name=_channel_name(t[2], user.display_name, t[3]))
+            except discord.HTTPException:
+                pass
 
         if t and t[1]:
             try:
