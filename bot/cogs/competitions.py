@@ -45,6 +45,16 @@ async def _pick_from_pool(
     db, guild_id: int, pool_type: str, items: list[dict], exclude: str | None = None
 ) -> dict:
     """Return a random never-used item if any remain, else the least-recently-used one."""
+    # Ensure every item for this pool has a row — otherwise items that have never been
+    # picked, excluded, or marked used are invisible to the WHERE excluded = 0 filter below,
+    # which can leave a single already-used item as the only candidate forever.
+    for item in items:
+        await db.execute(
+            "INSERT INTO competition_pool (guild_id, pool_type, item_name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (guild_id, pool_type, item["name"]),
+        )
+    await db.commit()
+
     async with db.execute(
         """
         SELECT item_name FROM competition_pool
@@ -58,17 +68,8 @@ async def _pick_from_pool(
     ) as cur:
         row = await cur.fetchone()
 
-    if row:
-        item_map = _BOSS_MAP if pool_type == "boss" else _SKILL_MAP
-        return item_map.get(row[0], items[0])
-
-    for item in items:
-        await db.execute(
-            "INSERT INTO competition_pool (guild_id, pool_type, item_name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-            (guild_id, pool_type, item["name"]),
-        )
-    await db.commit()
-    return items[0]
+    item_map = _BOSS_MAP if pool_type == "boss" else _SKILL_MAP
+    return item_map.get(row[0], items[0]) if row else items[0]
 
 
 async def _check_recent_use(
