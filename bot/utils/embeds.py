@@ -111,9 +111,12 @@ def poll_embed(
     lines = []
     for i, opt in enumerate(options):
         count = votes.get(i, 0) if votes else 0
-        pct   = (count / total * 100) if total else 0
-        bar   = _progress_bar(pct)
-        line  = f"**{opt}**\n{bar} {count} vote{'s' if count != 1 else ''} ({pct:.0f}%)"
+        if total:
+            pct = count / total * 100
+            bar = _progress_bar(pct)
+            line = f"**{opt}**\n{bar} {count} vote{'s' if count != 1 else ''} ({pct:.0f}%)"
+        else:
+            line = f"**{i + 1}.** {opt}"
         if closed and voters:
             option_voters = voters.get(i, [])
             if option_voters:
