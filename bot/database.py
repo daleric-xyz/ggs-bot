@@ -115,7 +115,7 @@ CREATE TABLE IF NOT EXISTS poll_votes (
     user_id      INTEGER NOT NULL,
     option_index INTEGER NOT NULL,
     voted_at     INTEGER DEFAULT (unixepoch()),
-    UNIQUE(poll_id, user_id)
+    UNIQUE(poll_id, user_id, option_index)
 );
 
 CREATE TABLE IF NOT EXISTS competition_pool (

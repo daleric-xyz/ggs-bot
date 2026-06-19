@@ -141,14 +141,22 @@ class VoteButton(discord.ui.Button):
 
         options = json.loads(row[1])
 
-        await db.execute(
-            """
-            INSERT INTO poll_votes (poll_id, user_id, option_index)
-            VALUES (?, ?, ?)
-            ON CONFLICT(poll_id, user_id) DO UPDATE SET option_index = excluded.option_index, voted_at = unixepoch()
-            """,
+        async with db.execute(
+            "SELECT 1 FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?",
             (self.poll_id, interaction.user.id, self.option_index),
-        )
+        ) as cur:
+            already_voted = await cur.fetchone()
+
+        if already_voted:
+            await db.execute(
+                "DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?",
+                (self.poll_id, interaction.user.id, self.option_index),
+            )
+        else:
+            await db.execute(
+                "INSERT INTO poll_votes (poll_id, user_id, option_index) VALUES (?, ?, ?)",
+                (self.poll_id, interaction.user.id, self.option_index),
+            )
         await db.commit()
 
         votes = await _get_votes(db, self.poll_id)
