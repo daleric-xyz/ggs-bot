@@ -20,10 +20,10 @@ class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
         max_length=200,
     )
     options_input = discord.ui.TextInput(
-        label="Options (one per line, 2–4)",
+        label="Options (one per line, 2–10)",
         style=discord.TextStyle.paragraph,
         placeholder="Zulrah\nVorkath\nChambers of Xeric",
-        max_length=400,
+        max_length=600,
     )
     duration_hours = discord.ui.TextInput(
         label="Duration (hours)",
@@ -38,9 +38,9 @@ class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
 
     async def on_submit(self, interaction: discord.Interaction):
         options = [o.strip() for o in self.options_input.value.strip().splitlines() if o.strip()]
-        if not 2 <= len(options) <= 4:
+        if not 2 <= len(options) <= 10:
             await interaction.response.send_message(
-                embed=error("Please provide between 2 and 4 options."), ephemeral=True
+                embed=error("Please provide between 2 and 10 options."), ephemeral=True
             )
             return
 
