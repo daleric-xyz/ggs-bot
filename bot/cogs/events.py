@@ -1,6 +1,7 @@
 """Event management — Discord scheduled events, reminders, and the 30-day events board."""
 import csv
 import io
+import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+from discord.http import Route
 
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
@@ -466,6 +468,124 @@ async def _signups_csv(db, guild_id: int, event_id: int) -> tuple[str, discord.F
     return event_title, discord.File(io.BytesIO(buf.getvalue().encode()), filename=filename)
 
 
+class EventEditModal(discord.ui.Modal, title="Edit Event Time"):
+    start_input = discord.ui.TextInput(
+        label="New Start (DD/MM/YYYY HH:MM UTC)",
+        placeholder="25/12/2025 20:00",
+        max_length=20,
+    )
+    end_input = discord.ui.TextInput(
+        label="New End (DD/MM/YYYY HH:MM UTC)",
+        placeholder="25/12/2025 22:00",
+        max_length=20,
+    )
+
+    def __init__(self, event_row: tuple):
+        super().__init__()
+        self.event_id, self.event_title, self.old_start_ts, self.old_end_ts, \
+            self.discord_event_id, self.announcement_message_id = event_row
+        old_start = datetime.fromtimestamp(self.old_start_ts, tz=timezone.utc)
+        old_end = datetime.fromtimestamp(self.old_end_ts, tz=timezone.utc)
+        self.start_input.default = old_start.strftime("%d/%m/%Y %H:%M")
+        self.end_input.default = old_end.strftime("%d/%m/%Y %H:%M")
+
+    async def on_submit(self, interaction: discord.Interaction):
+        new_start = _parse_dt(self.start_input.value)
+        new_end = _parse_dt(self.end_input.value)
+
+        if not new_start or not new_end:
+            await interaction.response.send_message(
+                embed=error("Invalid date format. Use DD/MM/YYYY HH:MM (UTC)."), ephemeral=True
+            )
+            return
+        if new_end <= new_start:
+            await interaction.response.send_message(
+                embed=error("End time must be after start time."), ephemeral=True
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+
+        db = interaction.client.db
+        new_start_ts = int(new_start.timestamp())
+        new_end_ts = int(new_end.timestamp())
+
+        await db.execute(
+            "UPDATE events SET start_time = ?, end_time = ? WHERE id = ?",
+            (new_start_ts, new_end_ts, self.event_id),
+        )
+        await db.commit()
+
+        if self.discord_event_id:
+            try:
+                disc_event = await interaction.guild.fetch_scheduled_event(self.discord_event_id)
+                await disc_event.edit(start_time=new_start, end_time=new_end)
+            except discord.NotFound:
+                pass
+
+        if self.announcement_message_id:
+            try:
+                async with db.execute(
+                    "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
+                    (interaction.guild_id,),
+                ) as cur:
+                    cfg = await cur.fetchone()
+                if cfg and cfg[0]:
+                    channel = interaction.guild.get_channel(cfg[0])
+                    if channel:
+                        raw = await interaction.client.http.get_message(
+                            channel.id, self.announcement_message_id
+                        )
+                        raw_str = json.dumps(raw)
+                        raw_str = raw_str.replace(
+                            str(self.old_start_ts), str(new_start_ts)
+                        ).replace(
+                            str(self.old_end_ts), str(new_end_ts)
+                        )
+                        updated = json.loads(raw_str)
+                        route = Route(
+                            "PATCH",
+                            "/channels/{channel_id}/messages/{message_id}",
+                            channel_id=channel.id,
+                            message_id=self.announcement_message_id,
+                        )
+                        await interaction.client.http.request(
+                            route, json={"components": updated["components"]}
+                        )
+            except discord.HTTPException:
+                pass
+
+        await interaction.client.get_cog("Events").refresh_board(interaction.guild)
+        await interaction.followup.send(
+            embed=success(
+                f"**{self.event_title}** updated.\n"
+                f"New start: {discord.utils.format_dt(new_start, 'F')}\n"
+                f"New end: {discord.utils.format_dt(new_end, 'F')}"
+            ),
+            ephemeral=True,
+        )
+
+
+class EventEditSelect(discord.ui.View):
+    def __init__(self, events: list[tuple]):
+        super().__init__(timeout=120)
+        self.events = {str(e[0]): e for e in events}
+        options = [
+            discord.SelectOption(
+                label=e[1][:100],
+                value=str(e[0]),
+                description=datetime.fromtimestamp(e[2], tz=timezone.utc).strftime("%d/%m/%Y %H:%M UTC"),
+            )
+            for e in events
+        ]
+        self.select.options = options
+
+    @discord.ui.select(placeholder="Select an event to edit")
+    async def select(self, interaction: discord.Interaction, select: discord.ui.Select):
+        event_row = self.events[select.values[0]]
+        await interaction.response.send_modal(EventEditModal(event_row))
+
+
 class EventsPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=120)
@@ -534,6 +654,29 @@ class Events(commands.Cog):
         await self.refresh_board(interaction.guild)
         await interaction.response.send_message(
             embed=success(f"Event **{title}** cancelled."), ephemeral=True
+        )
+
+    @app_commands.command(name="event_edit", description="Edit an event's start/end time")
+    @is_mod()
+    async def event_edit(self, interaction: discord.Interaction):
+        db = interaction.client.db
+        async with db.execute(
+            """
+            SELECT id, title, start_time, end_time, discord_event_id, announcement_message_id
+            FROM events WHERE guild_id = ? ORDER BY start_time DESC LIMIT 25
+            """,
+            (interaction.guild_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+
+        if not rows:
+            await interaction.response.send_message(embed=error("No events found."), ephemeral=True)
+            return
+
+        await interaction.response.send_message(
+            embed=discord.Embed(title="📅 Edit Event Time", description="Select the event to edit.", colour=GOLD),
+            view=EventEditSelect(rows),
+            ephemeral=True,
         )
 
     async def refresh_board(self, guild: discord.Guild) -> None:
