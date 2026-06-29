@@ -126,7 +126,10 @@ async def _run_competition(
             )
             wom_id       = data.get("id")
             wom_comp_url = wom.competition_url(wom_id) if wom_id else None
-            log.info("WOM competition created: %s (id=%s)", item["name"], wom_id)
+            if wom_id:
+                log.info("WOM competition created: %s (id=%s)", item["name"], wom_id)
+            else:
+                log.error("WOM competition created for %s but response contained no ID — results will post empty. Check WOM manually.", item["name"])
         except Exception as e:
             wom_error = str(e)
             log.error("Failed to create WOM competition for %s: %s", item["name"], e)
