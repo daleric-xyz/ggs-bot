@@ -324,12 +324,6 @@ def rich_event_container(
             discord.ui.TextDisplay(details),
         ]
 
-    if image_filename:
-        children += [
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")),
-        ]
-
     children += [
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(f"-# Event starts {discord.utils.format_dt(start, 'R')}"),
@@ -346,6 +340,12 @@ def rich_event_container(
         ]
 
     view.add_item(discord.ui.Container(*children, accent_colour=GOLD))
+
+    if image_filename:
+        view.add_item(discord.ui.MediaGallery(
+            discord.MediaGalleryItem(media=f"attachment://{image_filename}")
+        ))
+
     return view
 
 

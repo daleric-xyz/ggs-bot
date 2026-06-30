@@ -271,9 +271,8 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                     files = [image_file] if image_file else []
                     if LOGO_PATH.exists():
                         files.append(discord.File(str(LOGO_PATH), filename="clan_logo.png"))
-                    if ping_content:
-                        await channel.send(content=ping_content)
                     msg = await channel.send(
+                        content=ping_content,
                         view=view,
                         files=files or None,
                     )
