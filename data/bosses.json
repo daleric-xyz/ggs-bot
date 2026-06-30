@@ -198,6 +198,12 @@
     "colour": 4286945
   },
   {
+    "name": "Maggot King",
+    "wom_metric": "maggot_king",
+    "wiki_image": "Maggot_King.png",
+    "colour": 12597547
+  },
+  {
     "name": "Nex",
     "wom_metric": "nex",
     "wiki_image": "Nex.png",

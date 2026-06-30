@@ -382,7 +382,7 @@ BOSS_CATEGORIES: list[tuple[str, list[str]]] = [
     ("💀 Desert Treasure 2", ["duke_sucellus", "the_leviathan", "the_whisperer", "vardorvis"]),
     ("🎯 Other",             ["barrows_chests", "brutus", "bryophyta", "corporeal_beast",
                                "dagannoth_prime", "dagannoth_rex", "dagannoth_supreme",
-                               "giant_mole", "kalphite_queen", "nightmare", "phosanis_nightmare",
+                               "giant_mole", "kalphite_queen", "maggot_king", "nightmare", "phosanis_nightmare",
                                "obor", "phantom_muspah", "sarachnis", "scurrius",
                                "the_royal_titans", "vorkath", "yama", "zulrah"]),
 ]
@@ -626,18 +626,73 @@ class CompPanel(discord.ui.View):
 
 async def _show_results(interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True)
+    now_ts = int(datetime.now(timezone.utc).timestamp())
     async with interaction.client.db.execute(
         "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
-        "WHERE guild_id = ? AND event_type IN ('botw','sotw') "
-        "ORDER BY start_time DESC LIMIT 1",
-        (interaction.guild_id,),
+        "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ? "
+        "ORDER BY start_time DESC",
+        (interaction.guild_id, now_ts),
     ) as cur:
-        row = await cur.fetchone()
-    if not row:
+        active_rows = await cur.fetchall()
+
+    if not active_rows:
+        # Fall back to most recent ended competition
+        async with interaction.client.db.execute(
+            "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
+            "WHERE guild_id = ? AND event_type IN ('botw','sotw') "
+            "ORDER BY start_time DESC LIMIT 1",
+            (interaction.guild_id,),
+        ) as cur:
+            fallback = await cur.fetchone()
+        active_rows = [fallback] if fallback else []
+
+    if not active_rows:
         await interaction.followup.send(embed=error("No competition found."), ephemeral=True)
         return
 
-    comp_type, item_name, wom_id = row
+    if len(active_rows) > 1:
+        options = [
+            discord.SelectOption(
+                label=f"{'BotW' if r[0] == 'botw' else 'SotW'} — {r[1]}",
+                value=f"{r[0]}:{r[1]}:{r[2] or ''}",
+            )
+            for r in active_rows
+        ]
+        view = _ActiveCompSelect(options)
+        await interaction.followup.send(
+            embed=discord.Embed(
+                title="🏆 Multiple Active Competitions",
+                description="Select which competition to view results for.",
+                colour=GOLD,
+            ),
+            view=view,
+            ephemeral=True,
+        )
+        return
+
+    await _send_results_for(interaction, *active_rows[0])
+
+
+class _ActiveCompSelect(discord.ui.View):
+    def __init__(self, options: list[discord.SelectOption]):
+        super().__init__(timeout=60)
+        select = discord.ui.Select(placeholder="Choose a competition…", options=options)
+        select.callback = self._on_select
+        self.add_item(select)
+
+    async def _on_select(self, interaction: discord.Interaction):
+        comp_type, item_name, wom_id_str = interaction.data["values"][0].split(":", 2)
+        wom_id = int(wom_id_str) if wom_id_str else None
+        await interaction.response.defer(ephemeral=True)
+        await _send_results_for(interaction, comp_type, item_name, wom_id)
+
+
+async def _send_results_for(
+    interaction: discord.Interaction,
+    comp_type: str,
+    item_name: str,
+    wom_id: int | None,
+) -> None:
     wom    = getattr(interaction.client, "wom", None)
     temple = getattr(interaction.client, "temple", None)
     participants: list = []
