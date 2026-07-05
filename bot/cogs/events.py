@@ -698,10 +698,12 @@ class Events(commands.Cog):
         events = list(await guild.fetch_scheduled_events())
         board  = events_board_container(events)
 
-        # Delete old message so the board always floats to the bottom
+        # Edit the existing board in place so frequent refreshes don't repost/ping —
+        # only send a new message if the old one is gone.
         if message_id:
             try:
-                await (await channel.fetch_message(message_id)).delete()
+                await (await channel.fetch_message(message_id)).edit(view=board)
+                return
             except (discord.NotFound, discord.HTTPException):
                 pass
 
