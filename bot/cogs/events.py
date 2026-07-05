@@ -716,7 +716,7 @@ class Events(commands.Cog):
         )
         await db.commit()
 
-    @tasks.loop(hours=24)
+    @tasks.loop(minutes=30)
     async def board_refresh_loop(self):
         if self.board_refresh_loop.current_loop == 0:
             return  # skip the immediate first run on startup
