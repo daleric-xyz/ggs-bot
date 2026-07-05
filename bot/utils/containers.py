@@ -178,33 +178,51 @@ class EventsBoardView(discord.ui.LayoutView):
         super().__init__(timeout=None)
         from datetime import timedelta
 
-        events   = events or []
-        now      = datetime.now(timezone.utc)
-        cutoff   = now + timedelta(days=30)
+        events = events or []
+        now    = datetime.now(timezone.utc)
+        cutoff = now + timedelta(days=30)
+
+        live = sorted(
+            [e for e in events if e.status == discord.EventStatus.active],
+            key=lambda e: e.start_time,
+        )
         upcoming = sorted(
             [
                 e for e in events
-                if e.start_time and e.start_time <= cutoff
-                and e.status not in (discord.EventStatus.completed, discord.EventStatus.cancelled)
+                if e.status == discord.EventStatus.scheduled
+                and e.start_time and e.start_time <= cutoff
             ],
             key=lambda e: e.start_time,
         )
 
         children: list = [
-            discord.ui.TextDisplay("## 📅 Upcoming Events — Next 30 Days"),
+            discord.ui.TextDisplay("## 📅 Clan Events"),
             discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
         ]
 
+        if live:
+            children.append(discord.ui.TextDisplay("### 🔴 Live Now"))
+            for i, event in enumerate(live):
+                end_part = (
+                    f"Ends {discord.utils.format_dt(event.end_time, 'R')}"
+                    if event.end_time else "No end time set"
+                )
+                children.append(discord.ui.TextDisplay(f"**{event.name}**\n{end_part}"))
+                if i < len(live) - 1:
+                    children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.small))
+            children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.large))
+
+        children.append(discord.ui.TextDisplay("### 📅 Upcoming — Next 30 Days"))
         if not upcoming:
             children.append(discord.ui.TextDisplay(
-                "_No events scheduled in the next 30 days._\n"
-                "Mods can create events from the control panel."
+                (f"_Nothing else scheduled in the next 30 days._\n" if live else
+                 f"_No events scheduled in the next 30 days._\n")
+                + "Mods can create events from the control panel."
             ))
         else:
             for i, event in enumerate(upcoming):
-                name_part = f"**{event.name}**"
                 line = (
-                    f"{name_part}\n"
+                    f"**{event.name}**\n"
                     f"{discord.utils.format_dt(event.start_time, 'f')}  /  "
                     f"{discord.utils.format_dt(event.start_time, 'R')}"
                 )

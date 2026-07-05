@@ -105,10 +105,28 @@ async def _run_competition(
     item: dict,
     start: datetime,
     end: datetime,
-) -> str | None:
-    """Start a competition. Returns a WOM error string if creation failed, else None."""
+    *,
+    force: bool = False,
+) -> tuple[str | None, bool]:
+    """Start a competition.
+
+    Returns (wom_error, skipped). skipped=True means an active competition of this
+    type already existed and force=False, so nothing was created — checked up front,
+    before any WOM/Discord/channel side effects, so a skip never leaves orphaned state.
+    Pass force=True to start anyway (e.g. running two BotWs concurrently on purpose).
+    """
     db  = bot.db
     wom = getattr(bot, "wom", None)
+
+    if not force:
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        async with db.execute(
+            "SELECT id FROM events WHERE guild_id = ? AND event_type = ? AND end_time > ?",
+            (guild.id, comp_type, now_ts),
+        ) as cur:
+            if await cur.fetchone():
+                log.warning("_run_competition: skipping %s — active competition already exists (guild=%s)", comp_type.upper(), guild.id)
+                return None, True
 
     wom_id        = None
     wom_comp_url  = None
@@ -154,16 +172,6 @@ async def _run_competition(
         if channel:
             msg             = await channel.send(view=view)
             announce_msg_id = msg.id
-
-    # Prevent creating a duplicate if an active competition of this type already exists
-    now_ts = int(datetime.now(timezone.utc).timestamp())
-    async with db.execute(
-        "SELECT id FROM events WHERE guild_id = ? AND event_type = ? AND end_time > ?",
-        (guild.id, comp_type, now_ts),
-    ) as cur:
-        if await cur.fetchone():
-            log.warning("_run_competition: skipping %s — active competition already exists (guild=%s)", comp_type.upper(), guild.id)
-            return
 
     # Create a Discord Scheduled Event so it appears on the 30-day board
     label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
@@ -211,7 +219,7 @@ async def _run_competition(
     if events_cog:
         await events_cog.refresh_board(guild)
 
-    return wom_error
+    return wom_error, False
 
 
 # ── Confirmation flow ──────────────────────────────────────────────────────────
@@ -244,10 +252,18 @@ class CompConfirmView(discord.ui.View):
     @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success, emoji="✅", row=0)
     async def confirm(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
-        start     = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
-        wom_error = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, _next_monday_midnight())
-        label     = "BotW" if self.comp_type == "botw" else "SotW"
-        msg       = f"{label} started: **{self.item['name']}**"
+        start  = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
+        end    = _next_monday_midnight()
+        label  = "BotW" if self.comp_type == "botw" else "SotW"
+        wom_error, skipped = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
+        if skipped:
+            await interaction.followup.send(
+                embed=error(f"An active {label} already exists and hasn't ended yet."),
+                view=ForceStartView(self.comp_type, self.item, start, end),
+                ephemeral=True,
+            )
+            return
+        msg = f"{label} started: **{self.item['name']}**"
         if wom_error:
             msg += f"\n\n⚠️ WOM competition creation failed — results won't be tracked automatically.\nError: `{wom_error}`"
         await interaction.followup.send(embed=success(msg), ephemeral=True)
@@ -272,6 +288,33 @@ class CompConfirmView(discord.ui.View):
         )
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger, emoji="✖️", row=0)
+    async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_message(embed=error("Cancelled."), ephemeral=True)
+
+
+class ForceStartView(discord.ui.View):
+    """Shown when a start would be blocked by an already-active competition of the same type."""
+
+    def __init__(self, comp_type: str, item: dict, start: datetime, end: datetime):
+        super().__init__(timeout=120)
+        self.comp_type = comp_type
+        self.item      = item
+        self.start     = start
+        self.end       = end
+
+    @discord.ui.button(label="Start Anyway", style=discord.ButtonStyle.danger, emoji="⚠️")
+    async def start_anyway(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        wom_error, _ = await _run_competition(
+            interaction.client, interaction.guild, self.comp_type, self.item, self.start, self.end, force=True,
+        )
+        label = "BotW" if self.comp_type == "botw" else "SotW"
+        msg   = f"{label} started: **{self.item['name']}** (running alongside the existing one)"
+        if wom_error:
+            msg += f"\n\n⚠️ WOM competition creation failed — results won't be tracked automatically.\nError: `{wom_error}`"
+        await interaction.followup.send(embed=success(msg), ephemeral=True)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")
     async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_message(embed=error("Cancelled."), ephemeral=True)
 
@@ -307,9 +350,16 @@ class CompDateModal(discord.ui.Modal, title="Set Competition Dates"):
             )
             return
         await interaction.response.defer(ephemeral=True)
-        wom_error = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
-        label     = "BotW" if self.comp_type == "botw" else "SotW"
-        msg       = f"{label} started: **{self.item['name']}**\n{discord.utils.format_dt(start, 'f')} → {discord.utils.format_dt(end, 'f')}"
+        label = "BotW" if self.comp_type == "botw" else "SotW"
+        wom_error, skipped = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
+        if skipped:
+            await interaction.followup.send(
+                embed=error(f"An active {label} already exists and hasn't ended yet."),
+                view=ForceStartView(self.comp_type, self.item, start, end),
+                ephemeral=True,
+            )
+            return
+        msg = f"{label} started: **{self.item['name']}**\n{discord.utils.format_dt(start, 'f')} → {discord.utils.format_dt(end, 'f')}"
         if wom_error:
             msg += f"\n\n⚠️ WOM competition creation failed — results won't be tracked automatically.\nError: `{wom_error}`"
         await interaction.followup.send(embed=success(msg), ephemeral=True)
