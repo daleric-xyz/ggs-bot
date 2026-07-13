@@ -47,14 +47,17 @@ def competition_container(
 
     view = discord.ui.LayoutView(timeout=None)
 
-    container = discord.ui.Container(
-        # Header with thumbnail
+    thumb = sprite(item["wiki_image"]) if item.get("wiki_image") else None
+    header = (
         discord.ui.Section(
             discord.ui.TextDisplay(heading),
-            accessory=discord.ui.Thumbnail(media=sprite(item["wiki_image"])),
-        ),
+            accessory=discord.ui.Thumbnail(media=thumb),
+        ) if thumb else discord.ui.TextDisplay(heading)
+    )
+
+    children: list = [
+        header,
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        # Timing
         discord.ui.TextDisplay(
             f"**Starts** {discord.utils.format_dt(start, 'F')}  /  "
             f"{discord.utils.format_dt(start, 'R')}\n"
@@ -62,24 +65,24 @@ def competition_container(
             f"{discord.utils.format_dt(end, 'R')} ⏳"
         ),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        # Call to action
         discord.ui.TextDisplay(
             f"Compete for the most {item['name']} {unit} before the competition ends. "
             f"Your progress is tracked automatically via WOM."
         ),
-        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        # Footer links
-        discord.ui.TextDisplay(
-            _links_text([
-                ("Competition Leaderboard", wom_comp_url),
-                ("WOM Group", wom_group_url),
-                ("TempleOSRS", temple_url),
-            ])
-        ),
-        accent_colour=colour,
-    )
+    ]
 
-    view.add_item(container)
+    links = _links_text([
+        ("Competition Leaderboard", wom_comp_url),
+        ("WOM Group", wom_group_url),
+        ("TempleOSRS", temple_url),
+    ])
+    if links:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(links),
+        ]
+
+    view.add_item(discord.ui.Container(*children, accent_colour=colour))
     return view
 
 
@@ -107,28 +110,32 @@ def results_container(
     else:
         board = "_No participants recorded._"
 
-    view = discord.ui.LayoutView(timeout=None)
-    container = discord.ui.Container(
-        discord.ui.Section(
-            discord.ui.TextDisplay(
-                f"## 🏆 {label} Results\n"
-                f"### {item['name']}"
-            ),
-            accessory=discord.ui.Thumbnail(media=sprite(item["wiki_image"])),
-        ),
+    thumb = sprite(item["wiki_image"]) if item.get("wiki_image") else None
+    header_text = discord.ui.TextDisplay(f"## 🏆 {label} Results\n### {item['name']}")
+    header = (
+        discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=thumb))
+        if thumb else header_text
+    )
+
+    children: list = [
+        header,
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(board),
-        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        discord.ui.TextDisplay(
-            _links_text([
-                ("Full Leaderboard", wom_comp_url),
-                ("WOM Group", wom_group_url),
-                ("TempleOSRS", temple_url),
-            ])
-        ),
-        accent_colour=colour,
-    )
-    view.add_item(container)
+    ]
+
+    links = _links_text([
+        ("Full Leaderboard", wom_comp_url),
+        ("WOM Group", wom_group_url),
+        ("TempleOSRS", temple_url),
+    ])
+    if links:
+        children += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(links),
+        ]
+
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(*children, accent_colour=colour))
     return view
 
 

@@ -20,7 +20,7 @@
   {"name": "Thieving",     "wom_metric": "thieving",     "wiki_image": "Thieving_icon.png",     "colour": 9699539},
   {"name": "Slayer",       "wom_metric": "slayer",       "wiki_image": "Slayer_icon.png",       "colour": 1644825},
   {"name": "Farming",      "wom_metric": "farming",      "wiki_image": "Farming_icon.png",      "colour": 7049763},
-  {"name": "Runecraft",    "wom_metric": "runecraft",    "wiki_image": "Runecraft_icon.png",    "colour": 16766720},
+  {"name": "Runecraft",    "wom_metric": "runecrafting", "wiki_image": "Runecraft_icon.png",    "colour": 16766720},
   {"name": "Hunter",       "wom_metric": "hunter",       "wiki_image": "Hunter_icon.png",       "colour": 9024276},
   {"name": "Construction", "wom_metric": "construction", "wiki_image": "Construction_icon.png", "colour": 14400494},
   {"name": "Sailing",      "wom_metric": "sailing",      "wiki_image": "Sailing_icon.png",      "colour": 2007027}
