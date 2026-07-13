@@ -1099,12 +1099,29 @@ class Competitions(commands.Cog):
 
             # Check skip / override flags set by the Sunday preview flow
             async with db.execute(
-                "SELECT comp_next_skip, comp_next_override FROM guild_config WHERE guild_id = ?", (guild_id,)
+                "SELECT comp_next_skip, comp_next_override, comp_pending_message_id, comp_review_channel_id FROM guild_config WHERE guild_id = ?", (guild_id,)
             ) as cur:
                 flags = await cur.fetchone()
 
-            skip     = flags[0] if flags else 0
-            override = flags[1] if flags else None
+            skip       = flags[0] if flags else 0
+            override   = flags[1] if flags else None
+            pending_id = flags[2] if flags else None
+            review_ch  = flags[3] if flags else None
+
+            # Clean up the Sunday preview message if it wasn't actioned
+            if pending_id and review_ch:
+                channel = guild.get_channel(review_ch)
+                if channel:
+                    try:
+                        msg = await channel.fetch_message(pending_id)
+                        await msg.delete()
+                    except (discord.NotFound, discord.HTTPException):
+                        pass
+                await db.execute(
+                    "UPDATE guild_config SET comp_pending_message_id = NULL, comp_pending_comp_type = NULL, comp_pending_item = NULL WHERE guild_id = ?",
+                    (guild_id,),
+                )
+                await db.commit()
 
             if skip:
                 log.info("weekly_scheduler: skipping guild %s (comp_next_skip set)", guild_id)
