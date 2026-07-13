@@ -448,7 +448,7 @@ class AdminPanel(discord.ui.View):
         )
         await interaction.response.send_message(embed=embed, view=AdminCofferView(), ephemeral=True)
 
-    @discord.ui.button(label="Competitions", style=discord.ButtonStyle.primary, emoji="🏆", row=1)
+    @discord.ui.button(label="Competitions", style=discord.ButtonStyle.primary, emoji="🏆", row=2)
     async def competitions(self, interaction: discord.Interaction, _: discord.ui.Button):
         embed = discord.Embed(
             title="🏆 Competition Settings",
