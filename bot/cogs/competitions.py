@@ -1124,8 +1124,16 @@ class Competitions(commands.Cog):
             items     = SKILLS if comp_type == "sotw" else BOSSES
             item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
 
-            if override and override in item_map:
-                item = item_map[override]
+            if override:
+                if ":" in override:
+                    o_type, o_name = override.split(":", 1)
+                    comp_type = o_type
+                    pool_type = "skill" if comp_type == "sotw" else "boss"
+                    items     = SKILLS if comp_type == "sotw" else BOSSES
+                    item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
+                    item      = item_map.get(o_name) or await _pick_from_pool(db, guild_id, pool_type, items)
+                else:
+                    item = item_map.get(override) or await _pick_from_pool(db, guild_id, pool_type, items)
                 log.info("weekly_scheduler: using override '%s' for %s (guild=%s)", override, comp_type.upper(), guild_id)
                 await db.execute("UPDATE guild_config SET comp_next_override = NULL WHERE guild_id = ?", (guild_id,))
                 await db.commit()
@@ -1177,8 +1185,22 @@ class Competitions(commands.Cog):
             item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
             pool_type = "skill" if comp_type == "sotw" else "boss"
 
-            if override and override in item_map:
-                item = item_map[override]
+            if override:
+                if ":" in override:
+                    o_type, o_name = override.split(":", 1)
+                    o_map = _SKILL_MAP if o_type == "sotw" else _BOSS_MAP
+                    if o_name in o_map:
+                        comp_type = o_type
+                        items     = SKILLS if comp_type == "sotw" else BOSSES
+                        item_map  = o_map
+                        pool_type = "skill" if comp_type == "sotw" else "boss"
+                        item = o_map[o_name]
+                    else:
+                        item = await _pick_from_pool(db, guild_id, pool_type, items)
+                elif override in item_map:
+                    item = item_map[override]
+                else:
+                    item = await _pick_from_pool(db, guild_id, pool_type, items)
             else:
                 item = await _pick_from_pool(db, guild_id, pool_type, items)
 
@@ -1302,9 +1324,7 @@ class CompReviewView(discord.ui.View):
             (self.guild_id,),
         )
         await db.commit()
-        for child in self.children:
-            child.disabled = True
-        await interaction.message.edit(view=self)
+        await interaction.message.delete()
 
     async def _approve(self, interaction: discord.Interaction):
         db = interaction.client.db
@@ -1326,14 +1346,11 @@ class CompReviewView(discord.ui.View):
             await interaction.response.send_message(embed=error("Already actioned."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        if self.comp_type == "botw":
-            await interaction.followup.send(
-                "Pick a different boss:", view=_BossAmendCategoryView(self, interaction.message), ephemeral=True
-            )
-        else:
-            await interaction.followup.send(
-                "Pick a different skill:", view=_SkillAmendView(self, interaction.message), ephemeral=True
-            )
+        await interaction.followup.send(
+            "What type of competition should run next week?",
+            view=_AmendTypeView(self, interaction.message),
+            ephemeral=True,
+        )
 
     async def _cancel(self, interaction: discord.Interaction):
         db = interaction.client.db
@@ -1354,6 +1371,7 @@ async def _apply_amend(
     review_view: CompReviewView,
     review_msg: discord.Message,
     new_item: dict,
+    new_comp_type: str,
 ) -> None:
     db = interaction.client.db
     if not await review_view._is_pending(db):
@@ -1362,7 +1380,7 @@ async def _apply_amend(
     await interaction.response.defer(ephemeral=True)
     await db.execute(
         "UPDATE guild_config SET comp_next_override = ? WHERE guild_id = ?",
-        (new_item["name"], review_view.guild_id),
+        (f"{new_comp_type}:{new_item['name']}", review_view.guild_id),
     )
     await db.execute(
         """UPDATE guild_config
@@ -1371,22 +1389,50 @@ async def _apply_amend(
         (review_view.guild_id,),
     )
     await db.commit()
-    for child in review_view.children:
-        child.disabled = True
-    await review_msg.edit(view=review_view)
-    comp_type = review_view.comp_type
-    await _post_transcript_log(interaction.client, "amended", comp_type, new_item["name"], interaction.user)
-    label = "BotW" if comp_type == "botw" else "SotW"
+    await review_msg.delete()
+    await _post_transcript_log(interaction.client, "amended", new_comp_type, new_item["name"], interaction.user)
+    label = "BotW" if new_comp_type == "botw" else "SotW"
     await interaction.followup.send(
         embed=success(f"Amended — **{new_item['name']}** will run as next week's {label}."), ephemeral=True
     )
 
 
-class _BossAmendCategoryView(discord.ui.View):
+class _AmendTypeView(discord.ui.View):
     def __init__(self, review_view: CompReviewView, review_msg: discord.Message):
         super().__init__(timeout=120)
         self.review_view = review_view
         self.review_msg  = review_msg
+        for label, emoji, comp_type in [
+            ("Boss of the Week", "🗡️", "botw"),
+            ("Skill of the Week", "⚔️", "sotw"),
+        ]:
+            btn          = discord.ui.Button(label=label, style=discord.ButtonStyle.primary, emoji=emoji)
+            btn.callback = self._make_cb(comp_type)
+            self.add_item(btn)
+
+    def _make_cb(self, comp_type: str):
+        async def cb(interaction: discord.Interaction):
+            if comp_type == "botw":
+                await interaction.response.send_message(
+                    "Pick a boss category:",
+                    view=_BossAmendCategoryView(self.review_view, self.review_msg, comp_type),
+                    ephemeral=True,
+                )
+            else:
+                await interaction.response.send_message(
+                    "Pick a skill:",
+                    view=_SkillAmendView(self.review_view, self.review_msg, comp_type),
+                    ephemeral=True,
+                )
+        return cb
+
+
+class _BossAmendCategoryView(discord.ui.View):
+    def __init__(self, review_view: CompReviewView, review_msg: discord.Message, comp_type: str = "botw"):
+        super().__init__(timeout=120)
+        self.review_view = review_view
+        self.review_msg  = review_msg
+        self.comp_type   = comp_type
         for i, (label, metrics) in enumerate(BOSS_CATEGORIES):
             btn          = discord.ui.Button(label=label, style=discord.ButtonStyle.primary, row=i // 4)
             btn.callback = self._make_cb(metrics)
@@ -1400,7 +1446,7 @@ class _BossAmendCategoryView(discord.ui.View):
                 options=[discord.SelectOption(label=b["name"], value=b["name"]) for b in bosses],
             )
             async def on_select(inter: discord.Interaction):
-                await _apply_amend(inter, self.review_view, self.review_msg, _BOSS_MAP[sel.values[0]])
+                await _apply_amend(inter, self.review_view, self.review_msg, _BOSS_MAP[sel.values[0]], self.comp_type)
             sel.callback = on_select
             v = discord.ui.View(timeout=60)
             v.add_item(sel)
@@ -1409,10 +1455,11 @@ class _BossAmendCategoryView(discord.ui.View):
 
 
 class _SkillAmendView(discord.ui.View):
-    def __init__(self, review_view: CompReviewView, review_msg: discord.Message):
+    def __init__(self, review_view: CompReviewView, review_msg: discord.Message, comp_type: str = "sotw"):
         super().__init__(timeout=60)
         self.review_view = review_view
         self.review_msg  = review_msg
+        self.comp_type   = comp_type
         sel = discord.ui.Select(
             placeholder="Choose a skill…",
             options=[
@@ -1421,7 +1468,7 @@ class _SkillAmendView(discord.ui.View):
             ],
         )
         async def on_select(inter: discord.Interaction):
-            await _apply_amend(inter, review_view, review_msg, _SKILL_MAP[sel.values[0]])
+            await _apply_amend(inter, review_view, review_msg, _SKILL_MAP[sel.values[0]], comp_type)
         sel.callback = on_select
         self.add_item(sel)
 
