@@ -211,6 +211,12 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN coffer_log_channel_id          INTEGER",
     "ALTER TABLE guild_config ADD COLUMN coffer_panel_channel_id        INTEGER",
     "ALTER TABLE guild_config ADD COLUMN coffer_panel_message_id        INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN comp_review_channel_id         INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN comp_next_skip                 INTEGER DEFAULT 0",
+    "ALTER TABLE guild_config ADD COLUMN comp_next_override             TEXT",
+    "ALTER TABLE guild_config ADD COLUMN comp_pending_comp_type         TEXT",
+    "ALTER TABLE guild_config ADD COLUMN comp_pending_item              TEXT",
+    "ALTER TABLE guild_config ADD COLUMN comp_pending_message_id        INTEGER",
 ]
 
 

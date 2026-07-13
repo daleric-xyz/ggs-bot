@@ -902,10 +902,12 @@ class Competitions(commands.Cog):
         self.bot = bot
         self.weekly_scheduler.start()
         self.results_loop.start()
+        self.sunday_preview.start()
 
     def cog_unload(self):
         self.weekly_scheduler.cancel()
         self.results_loop.cancel()
+        self.sunday_preview.cancel()
 
     @app_commands.command(name="competition", description="Open the competition management panel")
     @is_mod()
@@ -1095,6 +1097,21 @@ class Competitions(commands.Cog):
             if not guild:
                 continue
 
+            # Check skip / override flags set by the Sunday preview flow
+            async with db.execute(
+                "SELECT comp_next_skip, comp_next_override FROM guild_config WHERE guild_id = ?", (guild_id,)
+            ) as cur:
+                flags = await cur.fetchone()
+
+            skip     = flags[0] if flags else 0
+            override = flags[1] if flags else None
+
+            if skip:
+                log.info("weekly_scheduler: skipping guild %s (comp_next_skip set)", guild_id)
+                await db.execute("UPDATE guild_config SET comp_next_skip = 0 WHERE guild_id = ?", (guild_id,))
+                await db.commit()
+                continue
+
             # Determine which type to run this week based on what ran last
             async with db.execute(
                 "SELECT event_type FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') ORDER BY created_at DESC LIMIT 1",
@@ -1103,15 +1120,310 @@ class Competitions(commands.Cog):
                 last = await cur.fetchone()
 
             comp_type = "sotw" if (last and last[0] == "botw") else "botw"
+            pool_type = "skill" if comp_type == "sotw" else "boss"
             items     = SKILLS if comp_type == "sotw" else BOSSES
-            item      = await _pick_from_pool(db, guild_id, "skill" if comp_type == "sotw" else "boss", items)
+            item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
+
+            if override and override in item_map:
+                item = item_map[override]
+                log.info("weekly_scheduler: using override '%s' for %s (guild=%s)", override, comp_type.upper(), guild_id)
+                await db.execute("UPDATE guild_config SET comp_next_override = NULL WHERE guild_id = ?", (guild_id,))
+                await db.commit()
+            else:
+                item = await _pick_from_pool(db, guild_id, pool_type, items)
+
             log.info("weekly_scheduler: %s → %s (guild=%s)", comp_type.upper(), item["name"], guild_id)
             await _run_competition(self.bot, guild, comp_type, item, start, end)
 
+    @tasks.loop(time=dt_time(20, 0, tzinfo=timezone.utc))
+    async def sunday_preview(self):
+        """Post the upcoming comp preview every Sunday at 20:00 UTC for mod review."""
+        now = datetime.now(timezone.utc)
+        if now.weekday() != 6:
+            return
+
+        db = self.bot.db
+        next_monday = _next_monday_midnight()
+        start = next_monday + timedelta(minutes=5)
+        end   = start + timedelta(days=7)
+
+        async with db.execute(
+            "SELECT guild_id, comp_review_channel_id, mod_role_id, admin_role_id FROM guild_config WHERE comp_review_channel_id IS NOT NULL"
+        ) as cur:
+            guild_rows = await cur.fetchall()
+
+        for guild_id, ch_id, mod_role_id, admin_role_id in guild_rows:
+            guild = self.bot.get_guild(guild_id)
+            if not guild:
+                continue
+            channel = guild.get_channel(ch_id)
+            if not channel:
+                continue
+
+            async with db.execute(
+                "SELECT event_type FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') ORDER BY created_at DESC LIMIT 1",
+                (guild_id,),
+            ) as cur:
+                last = await cur.fetchone()
+            comp_type = "sotw" if (last and last[0] == "botw") else "botw"
+
+            async with db.execute(
+                "SELECT comp_next_override FROM guild_config WHERE guild_id = ?", (guild_id,)
+            ) as cur:
+                cfg = await cur.fetchone()
+            override = cfg[0] if cfg else None
+
+            items     = SKILLS if comp_type == "sotw" else BOSSES
+            item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
+            pool_type = "skill" if comp_type == "sotw" else "boss"
+
+            if override and override in item_map:
+                item = item_map[override]
+            else:
+                item = await _pick_from_pool(db, guild_id, pool_type, items)
+
+            pings = []
+            if mod_role_id:
+                pings.append(f"<@&{mod_role_id}>")
+            if admin_role_id and admin_role_id != mod_role_id:
+                pings.append(f"<@&{admin_role_id}>")
+            ping_content = " ".join(pings) or None
+
+            label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+            icon  = "🗡️" if comp_type == "botw" else "⚔️"
+            embed = discord.Embed(
+                title=f"{icon} Upcoming {label} — Review Required",
+                description=(
+                    f"**{item['name']}** is scheduled for next week's {label}.\n\n"
+                    f"📅 Starts: {discord.utils.format_dt(start, 'F')}\n"
+                    f"🏁 Ends: {discord.utils.format_dt(end, 'F')}\n\n"
+                    "Please approve, amend, or cancel before Monday."
+                ),
+                colour=item.get("colour", GOLD),
+            )
+            if item.get("wiki_image"):
+                embed.set_thumbnail(url=f"https://oldschool.runescape.wiki/images/{item['wiki_image'].replace(' ', '_')}")
+
+            view = CompReviewView(guild_id, comp_type, item)
+            try:
+                msg = await channel.send(content=ping_content, embed=embed, view=view)
+                self.bot.add_view(view, message_id=msg.id)
+                await db.execute(
+                    "UPDATE guild_config SET comp_pending_message_id = ?, comp_pending_comp_type = ?, comp_pending_item = ? WHERE guild_id = ?",
+                    (msg.id, comp_type, item["name"], guild_id),
+                )
+                await db.commit()
+                log.info("sunday_preview: posted %s (%s) for guild %s", comp_type.upper(), item["name"], guild_id)
+            except Exception as e:
+                log.error("sunday_preview: failed for guild %s: %s", guild_id, e)
+
+    async def restore_preview_views(self) -> None:
+        db = self.bot.db
+        async with db.execute(
+            "SELECT guild_id, comp_pending_comp_type, comp_pending_item, comp_pending_message_id FROM guild_config WHERE comp_pending_message_id IS NOT NULL"
+        ) as cur:
+            rows = await cur.fetchall()
+        for guild_id, comp_type, item_name, msg_id in rows:
+            if not comp_type or not item_name:
+                continue
+            item = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {"name": item_name})
+            view = CompReviewView(guild_id, comp_type, item)
+            self.bot.add_view(view, message_id=msg_id)
+            log.info("restore_preview_views: restored CompReviewView guild=%s msg=%s", guild_id, msg_id)
+
     @results_loop.before_loop
     @weekly_scheduler.before_loop
+    @sunday_preview.before_loop
     async def before_loops(self):
         await self.bot.wait_until_ready()
+        if not hasattr(self, "_restored"):
+            self._restored = True
+            await self.restore_preview_views()
+
+
+TRANSCRIPT_CHANNEL_ID = 1225376037861593109
+
+
+async def _post_transcript_log(
+    bot: commands.Bot,
+    action: str,
+    comp_type: str,
+    item_name: str,
+    user: discord.Member,
+) -> None:
+    channel = bot.get_channel(TRANSCRIPT_CHANNEL_ID)
+    if not channel:
+        return
+    label   = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    colours = {"approved": 0x3C6E3C, "amended": 0x3A5F7A, "cancelled": 0x8B0000}
+    embed   = discord.Embed(
+        title=f"📋 Competition Review — {action.title()}",
+        colour=colours.get(action, GOLD),
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.add_field(name="Competition", value=f"{label} — **{item_name}**", inline=False)
+    embed.add_field(name="Action by",   value=user.mention,                  inline=True)
+    embed.set_footer(text="GGS Clan Bot")
+    await channel.send(embed=embed)
+
+
+# ── Competition weekly preview (Sunday 8pm UTC) ────────────────────────────────
+
+class CompReviewView(discord.ui.View):
+    """Posted Sunday 8pm — lets mods approve, amend, or cancel the upcoming comp."""
+
+    def __init__(self, guild_id: int, comp_type: str, item: dict):
+        super().__init__(timeout=None)
+        self.guild_id  = guild_id
+        self.comp_type = comp_type
+        self.item      = item
+
+        for label, style, emoji, cid, cb in [
+            ("Approve", discord.ButtonStyle.success, "✅", f"cr:approve:{guild_id}", self._approve),
+            ("Amend",   discord.ButtonStyle.primary,  "📝", f"cr:amend:{guild_id}",   self._amend),
+            ("Cancel",  discord.ButtonStyle.danger,   "✖️", f"cr:cancel:{guild_id}",  self._cancel),
+        ]:
+            btn          = discord.ui.Button(label=label, style=style, emoji=emoji, custom_id=cid)
+            btn.callback = cb
+            self.add_item(btn)
+
+    async def _is_pending(self, db) -> bool:
+        async with db.execute(
+            "SELECT comp_pending_message_id FROM guild_config WHERE guild_id = ?", (self.guild_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return bool(row and row[0])
+
+    async def _mark_done(self, db, interaction: discord.Interaction) -> None:
+        await db.execute(
+            """UPDATE guild_config
+               SET comp_pending_message_id = NULL, comp_pending_comp_type = NULL, comp_pending_item = NULL
+               WHERE guild_id = ?""",
+            (self.guild_id,),
+        )
+        await db.commit()
+        for child in self.children:
+            child.disabled = True
+        await interaction.message.edit(view=self)
+
+    async def _approve(self, interaction: discord.Interaction):
+        db = interaction.client.db
+        if not await self._is_pending(db):
+            await interaction.response.send_message(embed=error("Already actioned."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        await self._mark_done(db, interaction)
+        await _post_transcript_log(interaction.client, "approved", self.comp_type, self.item["name"], interaction.user)
+        label = "BotW" if self.comp_type == "botw" else "SotW"
+        await interaction.followup.send(
+            embed=success(f"**{self.item['name']}** {label} approved — runs as planned next Monday."),
+            ephemeral=True,
+        )
+
+    async def _amend(self, interaction: discord.Interaction):
+        db = interaction.client.db
+        if not await self._is_pending(db):
+            await interaction.response.send_message(embed=error("Already actioned."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        if self.comp_type == "botw":
+            await interaction.followup.send(
+                "Pick a different boss:", view=_BossAmendCategoryView(self, interaction.message), ephemeral=True
+            )
+        else:
+            await interaction.followup.send(
+                "Pick a different skill:", view=_SkillAmendView(self, interaction.message), ephemeral=True
+            )
+
+    async def _cancel(self, interaction: discord.Interaction):
+        db = interaction.client.db
+        if not await self._is_pending(db):
+            await interaction.response.send_message(embed=error("Already actioned."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        await db.execute("UPDATE guild_config SET comp_next_skip = 1 WHERE guild_id = ?", (self.guild_id,))
+        await self._mark_done(db, interaction)
+        await _post_transcript_log(interaction.client, "cancelled", self.comp_type, self.item["name"], interaction.user)
+        await interaction.followup.send(
+            embed=success("Competition cancelled — no comp will run next Monday."), ephemeral=True
+        )
+
+
+async def _apply_amend(
+    interaction: discord.Interaction,
+    review_view: CompReviewView,
+    review_msg: discord.Message,
+    new_item: dict,
+) -> None:
+    db = interaction.client.db
+    if not await review_view._is_pending(db):
+        await interaction.response.send_message(embed=error("Already actioned."), ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    await db.execute(
+        "UPDATE guild_config SET comp_next_override = ? WHERE guild_id = ?",
+        (new_item["name"], review_view.guild_id),
+    )
+    await db.execute(
+        """UPDATE guild_config
+           SET comp_pending_message_id = NULL, comp_pending_comp_type = NULL, comp_pending_item = NULL
+           WHERE guild_id = ?""",
+        (review_view.guild_id,),
+    )
+    await db.commit()
+    for child in review_view.children:
+        child.disabled = True
+    await review_msg.edit(view=review_view)
+    comp_type = review_view.comp_type
+    await _post_transcript_log(interaction.client, "amended", comp_type, new_item["name"], interaction.user)
+    label = "BotW" if comp_type == "botw" else "SotW"
+    await interaction.followup.send(
+        embed=success(f"Amended — **{new_item['name']}** will run as next week's {label}."), ephemeral=True
+    )
+
+
+class _BossAmendCategoryView(discord.ui.View):
+    def __init__(self, review_view: CompReviewView, review_msg: discord.Message):
+        super().__init__(timeout=120)
+        self.review_view = review_view
+        self.review_msg  = review_msg
+        for i, (label, metrics) in enumerate(BOSS_CATEGORIES):
+            btn          = discord.ui.Button(label=label, style=discord.ButtonStyle.primary, row=i // 4)
+            btn.callback = self._make_cb(metrics)
+            self.add_item(btn)
+
+    def _make_cb(self, metrics):
+        async def cb(interaction: discord.Interaction):
+            bosses = sorted([_BOSS_BY_M[m] for m in metrics if m in _BOSS_BY_M], key=lambda b: b["name"])
+            sel    = discord.ui.Select(
+                placeholder="Choose a boss…",
+                options=[discord.SelectOption(label=b["name"], value=b["name"]) for b in bosses],
+            )
+            async def on_select(inter: discord.Interaction):
+                await _apply_amend(inter, self.review_view, self.review_msg, _BOSS_MAP[sel.values[0]])
+            sel.callback = on_select
+            v = discord.ui.View(timeout=60)
+            v.add_item(sel)
+            await interaction.response.send_message("Choose a boss:", view=v, ephemeral=True)
+        return cb
+
+
+class _SkillAmendView(discord.ui.View):
+    def __init__(self, review_view: CompReviewView, review_msg: discord.Message):
+        super().__init__(timeout=60)
+        self.review_view = review_view
+        self.review_msg  = review_msg
+        sel = discord.ui.Select(
+            placeholder="Choose a skill…",
+            options=[
+                discord.SelectOption(label=s["name"], value=s["name"])
+                for s in sorted(SKILLS, key=lambda s: s["name"])
+            ],
+        )
+        async def on_select(inter: discord.Interaction):
+            await _apply_amend(inter, review_view, review_msg, _SKILL_MAP[sel.values[0]])
+        sel.callback = on_select
+        self.add_item(sel)
 
 
 async def setup(bot: commands.Bot):

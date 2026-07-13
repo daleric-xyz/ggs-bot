@@ -271,6 +271,33 @@ class AdminCofferView(discord.ui.View):
         )
 
 
+# ── Competition review channel configuration ──────────────────────────────────
+
+class AdminCompView(discord.ui.View):
+    """Configure the channel where Sunday competition previews are posted for review."""
+
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(
+        cls=discord.ui.ChannelSelect,
+        placeholder="📋 Competition review channel (Sunday preview + Approve/Amend/Cancel buttons)",
+        channel_types=[discord.ChannelType.text],
+        min_values=1, max_values=1,
+        row=0,
+    )
+    async def comp_review_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
+        channel = select.values[0]
+        await _upsert_config(interaction, {"comp_review_channel_id": channel.id})
+        await interaction.response.send_message(
+            embed=success(
+                f"Competition review → {channel.mention}\n"
+                "Sunday 8pm UTC previews will now be posted here."
+            ),
+            ephemeral=True,
+        )
+
+
 # ── Integrations configuration ────────────────────────────────────────────────
 
 class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
@@ -421,6 +448,19 @@ class AdminPanel(discord.ui.View):
         )
         await interaction.response.send_message(embed=embed, view=AdminCofferView(), ephemeral=True)
 
+    @discord.ui.button(label="Competitions", style=discord.ButtonStyle.primary, emoji="🏆", row=1)
+    async def competitions(self, interaction: discord.Interaction, _: discord.ui.Button):
+        embed = discord.Embed(
+            title="🏆 Competition Settings",
+            description=(
+                "Configure the channel where Sunday 8pm competition previews are posted.\n\n"
+                "Mods and admins will be pinged there with an upcoming BotW/SotW preview "
+                "and can Approve, Amend, or Cancel before Monday."
+            ),
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminCompView(), ephemeral=True)
+
     @discord.ui.button(label="Debug", style=discord.ButtonStyle.secondary, emoji="🔍", row=1)
     async def debug(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
@@ -455,6 +495,7 @@ class AdminPanel(discord.ui.View):
             ("coffer_donate_channel_id",        "Coffer Donate",       ["view_channel", "send_messages", "embed_links"]),
             ("coffer_log_channel_id",           "Coffer Log",          ["view_channel", "send_messages", "embed_links", "attach_files"]),
             ("coffer_panel_channel_id",         "Coffer Panel",        ["view_channel", "send_messages", "embed_links"]),
+            ("comp_review_channel_id",          "Comp Review",         ["view_channel", "send_messages", "embed_links"]),
         ]
 
         for key, label, perms in CHANNEL_CHECKS:
