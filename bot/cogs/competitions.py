@@ -1349,6 +1349,12 @@ class CompReviewView(discord.ui.View):
             await interaction.response.send_message(embed=error("Already actioned."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
+        # Lock in the previewed item so the scheduler uses it exactly (pool picks can vary)
+        await db.execute(
+            "UPDATE guild_config SET comp_next_override = ? WHERE guild_id = ?",
+            (f"{self.comp_type}:{self.item['name']}", self.guild_id),
+        )
+        await db.commit()
         await self._mark_done(db, interaction)
         await _post_transcript_log(interaction.client, "approved", self.comp_type, self.item["name"], interaction.user)
         label = "BotW" if self.comp_type == "botw" else "SotW"
