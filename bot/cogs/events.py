@@ -76,6 +76,29 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
             )
             return
 
+        db = interaction.client.db
+        async with db.execute(
+            "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
+            (interaction.guild_id,),
+        ) as cur:
+            row = await cur.fetchone()
+
+        if not row or not row[0]:
+            await interaction.response.send_message(
+                embed=error("No events channel is configured. Set one via **Admin → Events** before creating events."),
+                ephemeral=True,
+            )
+            return
+
+        try:
+            channel = await interaction.guild.fetch_channel(row[0])
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            await interaction.response.send_message(
+                embed=error("The configured events channel is not accessible. Check **Admin → Events**."),
+                ephemeral=True,
+            )
+            return
+
         await interaction.response.defer(ephemeral=True)
 
         title    = self.title_input.value.strip()
@@ -92,7 +115,6 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
             privacy_level=discord.PrivacyLevel.guild_only,
         )
 
-        db = interaction.client.db
         async with db.execute(
             """
             INSERT INTO events
@@ -104,22 +126,13 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
             event_id = cur.lastrowid
         await db.commit()
 
-        async with db.execute(
-            "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
-            (interaction.guild_id,),
-        ) as cur:
-            row = await cur.fetchone()
-
-        if row and row[0]:
-            channel = interaction.guild.get_channel(row[0])
-            if channel:
-                view = event_announce_container(title, desc or "", start, end, location or None, disc_event.url if disc_event else None, signup_event_id=event_id)
-                msg  = await channel.send(view=view)
-                await db.execute(
-                    "UPDATE events SET announcement_message_id = ? WHERE id = ?",
-                    (msg.id, event_id),
-                )
-                await db.commit()
+        view = event_announce_container(title, desc or "", start, end, location or None, disc_event.url if disc_event else None, signup_event_id=event_id)
+        msg  = await channel.send(view=view)
+        await db.execute(
+            "UPDATE events SET announcement_message_id = ? WHERE id = ?",
+            (msg.id, event_id),
+        )
+        await db.commit()
 
         await interaction.client.get_cog("Events").refresh_board(interaction.guild)
         await interaction.followup.send(embed=success(f"Event **{title}** created."), ephemeral=True)
@@ -231,6 +244,29 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
         ping_content = self.ping_content
 
         async def _finalize(inter: discord.Interaction, image_file: discord.File | None):
+            db = inter.client.db
+            async with db.execute(
+                "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
+                (inter.guild_id,),
+            ) as cur:
+                row = await cur.fetchone()
+
+            if not row or not row[0]:
+                await inter.followup.send(
+                    embed=error("No events channel is configured. Set one via **Admin → Events** before creating events."),
+                    ephemeral=True,
+                )
+                return
+
+            try:
+                channel = await inter.guild.fetch_channel(row[0])
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                await inter.followup.send(
+                    embed=error("The configured events channel is not accessible. Check **Admin → Events**."),
+                    ephemeral=True,
+                )
+                return
+
             disc_event = await inter.guild.create_scheduled_event(
                 name=title,
                 description=overview or None,
@@ -241,7 +277,6 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                 privacy_level=discord.PrivacyLevel.guild_only,
             )
 
-            db = inter.client.db
             async with db.execute(
                 """
                 INSERT INTO events
@@ -254,33 +289,24 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                 event_id = cur.lastrowid
             await db.commit()
 
-            async with db.execute(
-                "SELECT events_channel_id FROM guild_config WHERE guild_id = ?",
-                (inter.guild_id,),
-            ) as cur:
-                row = await cur.fetchone()
-
-            if row and row[0]:
-                channel = inter.guild.get_channel(row[0])
-                if channel:
-                    view = rich_event_container(
-                        title, overview, start, end, details, signup_event_id=event_id,
-                        image_filename=image_file.filename if image_file else None,
-                        logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
-                    )
-                    files = [image_file] if image_file else []
-                    if LOGO_PATH.exists():
-                        files.append(discord.File(str(LOGO_PATH), filename="clan_logo.png"))
-                    msg = await channel.send(
-                        content=ping_content,
-                        view=view,
-                        files=files or None,
-                    )
-                    await db.execute(
-                        "UPDATE events SET announcement_message_id = ? WHERE id = ?",
-                        (msg.id, event_id),
-                    )
-                    await db.commit()
+            view = rich_event_container(
+                title, overview, start, end, details, signup_event_id=event_id,
+                image_filename=image_file.filename if image_file else None,
+                logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
+            )
+            files = [image_file] if image_file else []
+            if LOGO_PATH.exists():
+                files.append(discord.File(str(LOGO_PATH), filename="clan_logo.png"))
+            msg = await channel.send(
+                content=ping_content,
+                view=view,
+                files=files or None,
+            )
+            await db.execute(
+                "UPDATE events SET announcement_message_id = ? WHERE id = ?",
+                (msg.id, event_id),
+            )
+            await db.commit()
 
             await inter.client.get_cog("Events").refresh_board(inter.guild)
             log.info("Event created: '%s' (guild=%s)", title, inter.guild_id)
