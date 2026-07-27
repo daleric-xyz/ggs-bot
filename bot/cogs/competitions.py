@@ -812,15 +812,32 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
 
     item = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
 
+    # Fetch start/end times so we can fall back to group gained if there's no WOM comp
+    async with db.execute(
+        "SELECT start_time, end_time FROM events WHERE id = ?", (event_id,)
+    ) as cur:
+        times = await cur.fetchone()
+    start_dt = datetime.fromtimestamp(times[0], tz=timezone.utc) if times else None
+    end_dt   = datetime.fromtimestamp(times[1], tz=timezone.utc) if times else None
+
     participants: list = []
-    if wom and wom_id:
+    if wom_id:
+        if wom:
+            try:
+                participants = await wom.get_competition_standings(wom_id)
+                log.info("WOM standings fetched for competition %s: %d participants", wom_id, len(participants))
+            except Exception as e:
+                log.error("Failed to fetch WOM standings for competition %s: %s", wom_id, e)
+    elif wom and item.get("wom_metric") and start_dt and end_dt:
+        # No competition was created — fall back to querying group gains directly
+        log.warning("_post_results: no WOM comp for event %s — falling back to group gained (%s)", event_id, item["wom_metric"])
         try:
-            participants = await wom.get_competition_standings(wom_id)
-            log.info("WOM standings fetched for competition %s: %d participants", wom_id, len(participants))
+            participants = await wom.get_group_gained(item["wom_metric"], start_dt, end_dt)
+            log.info("Group gained fallback: %d participants with gains for event %s", len(participants), event_id)
         except Exception as e:
-            log.error("Failed to fetch WOM standings for competition %s: %s", wom_id, e)
-    elif not wom_id:
-        log.warning("_post_results: no WOM competition ID for event %s — results will be empty", event_id)
+            log.error("Group gained fallback failed for event %s: %s", event_id, e)
+    else:
+        log.error("_post_results: no WOM comp and no fallback available for event %s", event_id)
 
     wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
     wom_group_url = wom.group_url() if wom else None
@@ -1158,7 +1175,19 @@ class Competitions(commands.Cog):
                 item = await _pick_from_pool(db, guild_id, pool_type, items)
 
             log.info("weekly_scheduler: %s → %s (guild=%s)", comp_type.upper(), item["name"], guild_id)
-            await _run_competition(self.bot, guild, comp_type, item, start, end)
+            wom_error, _ = await _run_competition(self.bot, guild, comp_type, item, start, end)
+            if wom_error and review_ch:
+                ch = guild.get_channel(review_ch)
+                if ch:
+                    label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+                    await ch.send(
+                        embed=error(
+                            f"**WOM competition creation failed** for {label} — **{item['name']}**.\n\n"
+                            f"The competition has been posted without WOM tracking. "
+                            f"Please create the competition manually on WOM and update the event.\n\n"
+                            f"Error: `{wom_error}`"
+                        )
+                    )
 
     @tasks.loop(time=dt_time(20, 0, tzinfo=timezone.utc))
     async def sunday_preview(self):

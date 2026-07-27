@@ -72,6 +72,32 @@ class WOMClient:
             r.raise_for_status()
             return await r.json()
 
+    async def get_group_gained(self, metric: str, start: datetime, end: datetime) -> list[dict]:
+        """Gains for all group members for a metric between two dates (fallback for competitions with no WOM ID)."""
+        s = await self._session_()
+        params = {
+            "metric":    metric,
+            "startDate": start.isoformat(),
+            "endDate":   end.isoformat(),
+        }
+        async with s.get(f"{BASE}/groups/{self.group_id}/gained", params=params) as r:
+            if not r.ok:
+                body = await r.text()
+                raise ValueError(f"WOM {r.status}: {body}")
+            data = await r.json()
+        results = []
+        for entry in data:
+            gained = entry.get("data", {}).get("gained", 0)
+            if gained > 0:
+                results.append({
+                    "username": entry["player"]["displayName"],
+                    "gained":   int(gained),
+                })
+        results.sort(key=lambda x: x["gained"], reverse=True)
+        for i, p in enumerate(results):
+            p["rank"] = i + 1
+        return results
+
     # ── Write endpoints (require group verification code) ─────────────────
 
     async def create_competition(
