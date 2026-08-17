@@ -32,7 +32,7 @@
   {
     "name": "Barrows",
     "wom_metric": "barrows_chests",
-    "wiki_image": "Barrows_logo.png",
+    "wiki_image": "Dharok_the_Wretched.png",
     "colour": 2263842
   },
   {
@@ -272,13 +272,13 @@
   {
     "name": "The Corrupted Gauntlet",
     "wom_metric": "the_corrupted_gauntlet",
-    "wiki_image": "The_Corrupted_Gauntlet_logo.png",
+    "wiki_image": "The_Corrupted_Gauntlet.png",
     "colour": 9109504
   },
   {
     "name": "The Gauntlet",
     "wom_metric": "the_gauntlet",
-    "wiki_image": "The_Gauntlet_logo.png",
+    "wiki_image": "The_Gauntlet.png",
     "colour": 10181046
   },
   {
@@ -332,13 +332,13 @@
   {
     "name": "Tombs of Amascut",
     "wom_metric": "tombs_of_amascut",
-    "wiki_image": "Tombs_of_Amascut_logo.png",
+    "wiki_image": "Tombs_of_Amascut.png",
     "colour": 12951592
   },
   {
     "name": "Tombs of Amascut: Expert",
     "wom_metric": "tombs_of_amascut_expert",
-    "wiki_image": "Tombs_of_Amascut_logo.png",
+    "wiki_image": "Tombs_of_Amascut.png",
     "colour": 15056968
   },
   {
