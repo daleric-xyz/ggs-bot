@@ -1,0 +1,250 @@
+{
+  "name": "MyClan",
+  "full_name": "My OSRS Clan",
+  "wom_member_role": "member",
+  "staff_ranks": [
+    {
+      "emoji": "👑",
+      "role_id": 100000000000000001,
+      "description": "Owner of the clan."
+    },
+    {
+      "emoji": "🛡️",
+      "role_id": 100000000000000002,
+      "description": "Administrative staff."
+    },
+    {
+      "emoji": "🔨",
+      "role_id": 100000000000000003,
+      "description": "Moderates the Discord and clan chat."
+    },
+    {
+      "emoji": "🌙",
+      "role_id": 100000000000000004,
+      "description": "Retired staff. Always welcome back!"
+    }
+  ],
+  "ranks": [
+    {
+      "name": "Sapphire",
+      "days": 0,
+      "emoji": "💎",
+      "role_id": 100000000000000005,
+      "description": "New member of the clan."
+    },
+    {
+      "name": "Opal",
+      "days": 30,
+      "emoji": "💎",
+      "role_id": 100000000000000006,
+      "description": "1 month. Getting settled in and showing consistency."
+    },
+    {
+      "name": "Emerald",
+      "days": 91,
+      "emoji": "💎",
+      "role_id": 100000000000000007,
+      "description": "3 months. Active in Discord or clan chat, engaging in events."
+    },
+    {
+      "name": "Jade",
+      "days": 182,
+      "emoji": "💎",
+      "role_id": 100000000000000008,
+      "description": "6 months. Regularly seen in clan chat and Discord, supporting others."
+    }
+  ],
+  "special_ranks": [
+    {
+      "emoji": "⭐",
+      "role_id": 100000000000000009,
+      "description": "Trusted long-term member. Reliably helps others — a step above standard member ranks."
+    }
+  ],
+  "other_ranks": [
+    {
+      "emoji": "👋",
+      "role_id": 100000000000000010,
+      "description": "Guest in clan chat."
+    }
+  ],
+  "role_pickers": {
+    "general": {
+      "note": "Teachers are expected to help guide events when needed. Only take this if you're confident in the content.",
+      "roles": [
+        {
+          "emoji": "⚫",
+          "name": "Ironman",
+          "role_id": 100000000000000011,
+          "description": "You play as an Ironman account"
+        },
+        {
+          "emoji": "🎉",
+          "name": "Events",
+          "role_id": 100000000000000012,
+          "description": "Get pinged for clan events",
+          "panel_text": "Get pinged for clan events and announcements"
+        },
+        {
+          "emoji": "🏅",
+          "name": "Leagues",
+          "role_id": 100000000000000013,
+          "description": "Interested in seasonal Leagues"
+        },
+        {
+          "emoji": "🧑‍🏫",
+          "name": "Teacher",
+          "role_id": 100000000000000014,
+          "description": "Teach raids/bossing — be confident before taking this",
+          "panel_text": "You can teach raids or bossing content"
+        }
+      ]
+    },
+    "raider": {
+      "note": "These roles connect raiders of all levels. Be patient, supportive, and respectful — everyone starts somewhere.",
+      "roles": [
+        {
+          "emoji": "🧙‍♂️",
+          "name": "ToA Support & Teachers",
+          "role_id": 100000000000000015,
+          "description": "Help guide others through Tombs of Amascut"
+        },
+        {
+          "emoji": "🧙",
+          "name": "ToA Learners",
+          "role_id": 100000000000000016,
+          "description": "Learning Tombs of Amascut"
+        },
+        {
+          "emoji": "🐉",
+          "name": "CoX Support & Teachers",
+          "role_id": 100000000000000017,
+          "description": "Assist CoX learners with Chambers of Xeric"
+        },
+        {
+          "emoji": "🏹",
+          "name": "CoX Learners",
+          "role_id": 100000000000000018,
+          "description": "Learning Chambers of Xeric"
+        },
+        {
+          "emoji": "🦇",
+          "name": "ToB Support & Teachers",
+          "role_id": 100000000000000019,
+          "description": "Support learners in Theatre of Blood"
+        },
+        {
+          "emoji": "🧛",
+          "name": "ToB Learners",
+          "role_id": 100000000000000020,
+          "description": "Learning Theatre of Blood"
+        },
+        {
+          "emoji": "💀",
+          "name": "Hard Mode ToB",
+          "role_id": 100000000000000021,
+          "description": "Theatre of Blood — Hard Mode",
+          "panel_text": "Theatre of Blood Hard Mode"
+        }
+      ]
+    }
+  },
+  "lfg_notify": {
+    "Chambers of Xeric": [
+      {
+        "label": "CoX Learners",
+        "role_id": 100000000000000018
+      },
+      {
+        "label": "CoX Support & Teachers",
+        "role_id": 100000000000000017
+      }
+    ],
+    "Theatre of Blood": [
+      {
+        "label": "ToB Learners",
+        "role_id": 100000000000000020
+      },
+      {
+        "label": "ToB Support & Teachers",
+        "role_id": 100000000000000019
+      }
+    ],
+    "Theatre of Blood: Hard": [
+      {
+        "label": "Hard Mode ToB",
+        "role_id": 100000000000000021
+      }
+    ],
+    "Tombs of Amascut": [
+      {
+        "label": "ToA Learners",
+        "role_id": 100000000000000016
+      },
+      {
+        "label": "ToA Support & Teachers",
+        "role_id": 100000000000000015
+      }
+    ]
+  },
+  "rules": [
+    {
+      "title": "Be Civil & Respectful",
+      "text": "Treat everyone with respect. Harassment, hate speech, sexism, and racism will not be tolerated under any circumstances."
+    },
+    {
+      "title": "Mind Your Content",
+      "text": "No sexual or offensive content. This is a clan for adults (18+), but keep it appropriate for a shared space."
+    },
+    {
+      "title": "No Scamming or Account Sharing",
+      "text": "All members must be clear from RuneWatch. Any scams will be reported to Jagex. Discussion of third-party software or account sharing is strictly prohibited."
+    },
+    {
+      "title": "No Begging",
+      "text": "Ranks are earned through loyalty and activity over time — they are not granted on request."
+    },
+    {
+      "title": "No Botting or Real World Trading",
+      "text": "Promoting bots or RWT violates Jagex's rules and will result in an immediate ban from the clan."
+    },
+    {
+      "title": "Members Only",
+      "text": "This Discord is for current or prospective clan members only."
+    },
+    {
+      "title": "Match Your Nickname to Your RSN",
+      "text": "Keep your Discord nickname set to your in-game RuneScape name so staff can identify you."
+    },
+    {
+      "title": "No Friendly Fire",
+      "text": "Do not target clan members in the Wilderness unless it has been agreed upon beforehand as part of a clan event."
+    },
+    {
+      "title": "Speak Up",
+      "text": "Report any rule violations or concerns to staff. We rely on the community to keep this a welcoming place for everyone."
+    },
+    {
+      "title": "Split Your Drops",
+      "text": "All drops in duo or group content must be split between everyone taking part, unless explicitly agreed otherwise **before** the activity begins."
+    }
+  ],
+  "consequences": [
+    {
+      "title": "1st Offence",
+      "text": "A formal warning regarding your conduct."
+    },
+    {
+      "title": "2nd Offence",
+      "text": "A second warning. Continued misconduct may result in removal from the clan."
+    },
+    {
+      "title": "3rd Offence",
+      "text": "Permanent ban from both the clan and Discord."
+    },
+    {
+      "title": "Serious Offences",
+      "text": "Staff reserve the right to immediately remove any member for severe infractions without prior warning."
+    }
+  ]
+}
