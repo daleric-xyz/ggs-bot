@@ -156,6 +156,15 @@ def _card_view(g: dict, names: list[str]) -> discord.ui.LayoutView:
     return view
 
 
+def _thread_controls(group_id: int) -> discord.ui.View:
+    """The same buttons inside the thread. The bot owns it, so the host has no Close Thread option there."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(_button("Edit", "✏️", f"edit:{group_id}"))
+    view.add_item(_button("Leave", "🚪", f"leave:{group_id}"))
+    view.add_item(_button("Close Group", "✖️", f"close:{group_id}", discord.ButtonStyle.danger))
+    return view
+
+
 # ── Create / edit forms ───────────────────────────────────────────────────────
 
 class CreateView(discord.ui.View):
@@ -511,12 +520,16 @@ class LFG(commands.Cog):
         msg = await channel.send(view=view)
         await _save_config(db, guild.id, lfg_panel_message_id=msg.id)
 
-    async def _thread_say(self, guild: discord.Guild, g: dict, text: str) -> None:
+    async def _thread_say(
+        self, guild: discord.Guild, g: dict, text: str, view: discord.ui.View | None = None
+    ) -> None:
         if not g["thread_id"]:
             return
         try:
             thread = guild.get_thread(g["thread_id"]) or await guild.fetch_channel(g["thread_id"])
-            await thread.send(text, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
+            await thread.send(
+                text, view=view, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)
+            )
         except discord.HTTPException as e:
             log.warning("LFG thread message failed (group %s): %s", g["id"], e)
 
@@ -648,6 +661,7 @@ class LFG(commands.Cog):
             guild, g,
             f"{host.mention} is hosting. Sort out worlds, gear, and roles here.\n"
             f"The group needs **{min_size}** people by <t:{g['deadline']}:t>, or it's cancelled automatically.",
+            _thread_controls(group_id),
         )
         log.info("LFG group %s created: %s by %s", group_id, activity, host)
         await self.refresh_panel(guild, repost=True)
@@ -830,6 +844,7 @@ class LFG(commands.Cog):
         if parts[0] != "lfg" or len(parts) < 2:
             return
         db, action, user = self.bot.db, parts[1], interaction.user
+        log.info("LFG button %s pressed by %s", ":".join(parts[1:]), user)
 
         if action == "create":
             await interaction.response.send_message(
@@ -853,10 +868,10 @@ class LFG(commands.Cog):
                 tz = await _timezone(db, user.id) or "UTC"
                 await interaction.response.send_modal(GroupModal(g["activity"], tz, group=g))
             else:
-                await interaction.response.defer(ephemeral=True)
+                # Reply first: _finish archives the thread, and the click may have come from inside it
+                await interaction.response.send_message(embed=success("Closing the group."), ephemeral=True)
                 tags = " ".join(f"<@{u}>" for u in await _member_ids(db, g["id"]) if u != user.id)
                 await self._finish(guild=interaction.guild, g=g, status="closed", message=f"✖️ Closed by {user.mention}. {tags}")
-                await interaction.followup.send(embed=success("Group closed."), ephemeral=True)
 
     async def _join(self, interaction: discord.Interaction, g: dict) -> None:
         db, user = self.bot.db, interaction.user
@@ -892,8 +907,8 @@ class LFG(commands.Cog):
         await db.commit()
         after = await _member_ids(db, g["id"])
         if not after:
-            await self._finish(guild, g, "closed", "Everyone left, so this group is closed.")
             await interaction.followup.send(embed=success("You left, and the empty group was closed."), ephemeral=True)
+            await self._finish(guild, g, "closed", "Everyone left, so this group is closed.")
             return
         name = await _name(db, guild, user.id)
         if user.id == g["host_id"]:
