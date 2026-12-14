@@ -472,7 +472,7 @@ class AdminPanel(discord.ui.View):
                 "**2.** Optionally pick a channel for a short note whenever a group opens.\n"
                 "**3.** **Lock Typing** makes the channel buttons and threads only. **Unlock Typing** puts every "
                 "role's permissions back as they were.\n\n"
-                "The bot gives itself permission to post in the channels you pick."
+                "The bot needs permission to post in the channels you pick — it tells you what to allow if anything is missing."
             ),
             colour=GOLD,
         )

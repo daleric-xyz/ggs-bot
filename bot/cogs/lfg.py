@@ -301,7 +301,11 @@ class AdminLFGView(discord.ui.View):
                     pass
             await _save_config(db, interaction.guild_id, lfg_channel_id=channel.id, lfg_panel_message_id=None)
             await interaction.client.get_cog("LFG").refresh_panel(interaction.guild, repost=True)
+        except _NoAccess as e:
+            await interaction.followup.send(embed=error(str(e)), ephemeral=True)
+            return
         except discord.HTTPException as e:
+            log.warning("LFG setup failed in #%s: %s", channel, e)
             await interaction.followup.send(embed=error(f"Couldn't set up {channel.mention}: {e}"), ephemeral=True)
             return
         await interaction.followup.send(embed=success(
@@ -318,8 +322,9 @@ class AdminLFGView(discord.ui.View):
         try:
             if channel:
                 await _ensure_access(channel)
-        except discord.HTTPException as e:
-            await interaction.followup.send(embed=error(f"I can't post in {channel.mention}: {e}"), ephemeral=True)
+        except (_NoAccess, discord.HTTPException) as e:
+            log.warning("LFG note channel setup failed in #%s: %s", channel, e)
+            await interaction.followup.send(embed=error(str(e)), ephemeral=True)
             return
         await _save_config(interaction.client.db, interaction.guild_id, lfg_note_channel_id=channel.id if channel else None)
         msg = f"New groups will get a short note in {channel.mention}, without pinging anyone." if channel else "Notes turned off."
@@ -341,7 +346,11 @@ class AdminLFGView(discord.ui.View):
             return
         try:
             changed = await (_lock if lock else _unlock)(interaction.client.db, channel)
+        except _NoAccess as e:
+            await interaction.followup.send(embed=error(str(e)), ephemeral=True)
+            return
         except discord.HTTPException as e:
+            log.warning("LFG %s failed in #%s: %s", "lock" if lock else "unlock", channel, e)
             await interaction.followup.send(embed=error(f"Couldn't change {channel.mention}: {e}"), ephemeral=True)
             return
         if not changed:
@@ -364,17 +373,41 @@ async def _save_config(db, guild_id: int, **values) -> None:
     await db.commit()
 
 
-async def _ensure_access(channel: discord.TextChannel) -> None:
-    """Give the bot its own permission to post, so channel-wide rules and locking don't silence it."""
-    me    = channel.guild.me
-    needs = dict(
-        view_channel=True, send_messages=True, read_message_history=True, embed_links=True,
-        create_public_threads=True, send_messages_in_threads=True, manage_threads=True, manage_messages=True,
-    )
+_NEEDS = (
+    "view_channel", "send_messages", "read_message_history", "embed_links",
+    "create_public_threads", "send_messages_in_threads", "manage_threads", "manage_messages",
+)
+
+
+class _NoAccess(Exception):
+    """The bot can't post in a channel and Discord won't let it grant that itself."""
+
+
+async def _ensure_access(channel: discord.TextChannel, *, explicit: bool = False) -> None:
+    """Make sure the bot can post. Only writes its own overwrite when something is actually missing.
+
+    explicit=True also requires a channel-level allow for the bot, so locking @everyone can't silence it.
+    """
+    me     = channel.guild.me
+    perms  = channel.permissions_for(me)
+    lacks  = [p for p in _NEEDS if not getattr(perms, p)]
+    if explicit:
+        own    = [o for t, o in channel.overwrites.items() if t == me or (t in me.roles and t != channel.guild.default_role)]
+        lacks += [p for p in ("send_messages", "create_public_threads") if p not in lacks and not any(getattr(o, p) for o in own)]
+    if not lacks:
+        return
     current = channel.overwrites_for(me)
-    if any(getattr(current, k) is not True for k in needs):
-        current.update(**needs)
+    current.update(**{p: True for p in lacks})
+    try:
         await channel.set_permissions(me, overwrite=current, reason="Group finder setup")
+    except discord.Forbidden:
+        role  = channel.guild.self_role
+        names = ", ".join(f"**{p.replace('_', ' ').title()}**" for p in lacks)
+        raise _NoAccess(
+            f"I'm missing permissions in {channel.mention}, and Discord won't let me add them myself.\n\n"
+            f"**Edit Channel** → **Permissions** → **Advanced permissions** → add **{role.name if role else me.display_name}**, "
+            f"then allow: {names}. After that, try again here."
+        ) from None
 
 
 _LOCK_PERMS  = ("send_messages", "create_public_threads", "create_private_threads")
@@ -387,23 +420,34 @@ async def _lock(db, channel: discord.TextChannel) -> bool:
         row = await cur.fetchone()
     if row and row[0]:
         return False
-    await _ensure_access(channel)
+    await _ensure_access(channel, explicit=True)
 
     everyone = channel.guild.default_role
     targets  = {everyone} | {
         t for t, o in channel.overwrites.items()
-        if isinstance(t, discord.Role) and not t.managed and not t.permissions.manage_messages
+        if isinstance(t, discord.Role) and not t.managed and t not in channel.guild.me.roles
+        and not t.permissions.manage_messages
         and any(getattr(o, p) for p in _LOCK_PERMS)
     }
     saved = {str(t.id): {p: getattr(channel.overwrites_for(t), p) for p in _SAVED_PERMS} for t in targets}
     await _save_config(db, channel.guild.id, lfg_lock_state=json.dumps({"channel": channel.id, "roles": saved}))
+    original = {t: channel.overwrites_for(t) for t in targets}
+    done     = []
     for t in targets:
         o = channel.overwrites_for(t)
         if t != everyone and o.send_messages:
             o.update(send_messages_in_threads=True)  # anyone who could type here can still chat in group threads
         # Roles drop back to neutral so the @everyone rule applies; a role-level deny would also hit staff
         o.update(**{p: False if t == everyone else None for p in _LOCK_PERMS})
-        await channel.set_permissions(t, overwrite=o, reason="Group finder: lock typing")
+        try:
+            await channel.set_permissions(t, overwrite=o, reason="Group finder: lock typing")
+        except discord.HTTPException:
+            # Never leave it half locked. If undoing fails too, the saved state stays so Unlock Typing can retry.
+            for d in done:
+                await channel.set_permissions(d, overwrite=original[d], reason="Group finder: undo failed lock")
+            await _save_config(db, channel.guild.id, lfg_lock_state=None)
+            raise
+        done.append(t)
     return True
 
 
