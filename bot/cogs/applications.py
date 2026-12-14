@@ -10,7 +10,7 @@ from discord.ext import commands
 
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
-from bot.utils.rsn import set_link, valid_rsn
+from bot.utils.rsn import member_name, set_link, valid_rsn
 
 log = logging.getLogger("ggs-bot")
 
@@ -219,7 +219,7 @@ async def _register_rsn(interaction: discord.Interaction, user_id: int, rsn: str
 
     holder = await set_link(bot.db, interaction.guild_id, user_id, rsn, "application")
     lines  = [
-        f"⚠️ **{rsn}** is already linked to <@{holder}>, so it wasn't linked." if holder
+        f"⚠️ **{rsn}** is already linked to **{member_name(interaction.guild, holder)}**, so it wasn't linked." if holder
         else f"🔗 Linked to **{rsn}**."
     ]
     if not bot.wom:

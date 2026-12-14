@@ -9,7 +9,7 @@ from discord.ext import commands, tasks
 
 from bot.utils.checks import check_is_mod
 from bot.utils.embeds import GOLD, error, success
-from bot.utils.rsn import auto_link, get_link, get_links, rsn_key, set_link, valid_rsn
+from bot.utils.rsn import auto_link, get_link, get_links, member_name, rsn_key, set_link, valid_rsn
 
 log = logging.getLogger("ggs-bot")
 
@@ -122,12 +122,12 @@ class LinkRSNModal(discord.ui.Modal, title="Link RSN"):
         )
         if holder:
             await interaction.followup.send(
-                embed=error(f"**{rsn}** is already linked to <@{holder}>. If that's wrong, open a support ticket."),
+                embed=error(f"**{rsn}** is already linked to **{member_name(interaction.guild, holder)}**. If that's wrong, open a support ticket."),
                 ephemeral=True,
             )
             return
         log.info("RSN linked: %s → %s by %s", member, rsn, interaction.user)
-        who = f"{member.mention} is" if self.target else "You're"
+        who = f"**{discord.utils.escape_markdown(member.display_name)}** is" if self.target else "You're"
         await interaction.followup.send(embed=success(f"{who} now linked to **{rsn}**.{note}"), ephemeral=True)
 
 
@@ -198,11 +198,11 @@ class RanksDueView(discord.ui.View):
     def embed(self) -> discord.Embed:
         lines = []
         for d in self._rows():
-            line = f"{d['member'].mention} **{d['rsn']}** — {d['current']} → **{d['next']}** · {_tenure_text(d['tenure'])}"
+            line = f"**{d['rsn']}** · {d['current']} → **{d['next']}** · {_tenure_text(d['tenure'])}"
             if d["idle"] >= 30:
-                line += f" · ⚠️ no gains for {d['idle']} days"
+                line += f" · ⚠️ idle {d['idle']}d"
             if rsn_key(d["rsn"]) not in rsn_key(d["member"].display_name):
-                line += f" · nickname is *{discord.utils.escape_markdown(d['member'].display_name)}*"
+                line += f"\n-# Discord name: {discord.utils.escape_markdown(d['member'].display_name)}"
             lines.append(line)
         embed = discord.Embed(
             title=f"⬆️ Ranks Due ({len(self.due)})",
@@ -267,8 +267,9 @@ class RanksDueView(discord.ui.View):
 # ── Inactivity report ─────────────────────────────────────────────────────────
 
 class InactiveView(discord.ui.View):
-    def __init__(self, memberships: list[dict], links: dict[str, int], days: int = 30):
+    def __init__(self, guild: discord.Guild, memberships: list[dict], links: dict[str, int], days: int = 30):
         super().__init__(timeout=600)
+        self.guild = guild
         now = datetime.now(timezone.utc)
         self.days = days
         self.rows = sorted(
@@ -288,10 +289,13 @@ class InactiveView(discord.ui.View):
 
     def embed(self) -> discord.Embed:
         rows  = self._matching()
-        lines = [
-            f"**{m['player']['displayName']}** — {idle} days" + (f" · <@{uid}>" if uid else "")
-            for idle, m, uid in rows[:25]
-        ]
+        lines = []
+        for idle, m, uid in rows[:25]:
+            rsn, line = m["player"]["displayName"], f"**{m['player']['displayName']}** · {idle} days"
+            member    = self.guild.get_member(uid) if uid else None
+            if member and rsn_key(rsn) not in rsn_key(member.display_name):
+                line += f" · {discord.utils.escape_markdown(member.display_name)}"
+            lines.append(line)
         if len(rows) > 25:
             lines.append(f"*…and {len(rows) - 25} more — download the CSV for everyone.*")
         embed = discord.Embed(
@@ -381,7 +385,7 @@ class Members(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         loaded = await self._load(interaction)
         if loaded:
-            view = InactiveView(*loaded)
+            view = InactiveView(interaction.guild, *loaded)
             await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
 
     # ── Member buttons (leaderboard and competition posts) ────────────────────

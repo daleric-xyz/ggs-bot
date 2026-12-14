@@ -15,6 +15,12 @@ def valid_rsn(rsn: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9 _\-]{1,12}", rsn.strip()))
 
 
+def member_name(guild: discord.Guild, user_id: int) -> str:
+    """Plain display name — mentions in embeds show as raw IDs when the viewer's client hasn't cached the member."""
+    member = guild.get_member(user_id)
+    return discord.utils.escape_markdown(member.display_name) if member else "someone who has left the server"
+
+
 async def get_link(db, guild_id: int, user_id: int) -> str | None:
     async with db.execute(
         "SELECT rsn FROM rsn_links WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)
