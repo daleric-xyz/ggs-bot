@@ -2,21 +2,19 @@
 import json
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.clan import LOGO_PATH, NAME, WOM_MEMBER_ROLE
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.rsn import member_name, set_link, valid_rsn
 
 log = logging.getLogger("ggs-bot")
 
-LOGO_PATH        = Path("assets/clan_logo.png")
-APPLICATION_NAME = "GGs Clan Application"
-REVIEW_PING_ROLES = (1252196010718138429, 1225120722968383608)
+APPLICATION_NAME = f"{NAME} Clan Application"
 
 QUESTIONS = [
     "What is your Runescape username?",
@@ -82,7 +80,7 @@ class ApplicationPanelView(discord.ui.LayoutView):
         apply_btn.callback = self._on_apply
 
         header_text = discord.ui.TextDisplay(
-            "# GGs Clan Application\n"
+            f"# {APPLICATION_NAME}\n"
             "Think you've got what it takes to join the clan? "
             "Click **Apply Now** to submit your application — our staff team reviews every submission and will get back to you as soon as possible.\n\n"
             "-# Make sure your Discord DMs are open so we can send you the outcome."
@@ -114,9 +112,9 @@ class ApplicationPanelView(discord.ui.LayoutView):
                 return
 
         embed = discord.Embed(
-            title="📋 GGs Clan Application",
+            title=f"📋 {APPLICATION_NAME}",
             description=(
-                "Are you sure you want to apply to join the GGs clan?\n\n"
+                f"Are you sure you want to apply to join the {NAME} clan?\n\n"
                 "You'll be asked **5 short questions** — "
                 "our staff team reviews every application personally.\n\n"
                 "-# Click **Cancel** at any time if you change your mind."
@@ -146,7 +144,7 @@ class _ConfirmView(discord.ui.View):
 
 # ── Application modal ──────────────────────────────────────────────────────────
 
-class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
+class _ApplicationModal(discord.ui.Modal, title=APPLICATION_NAME[:45]):
     q1 = discord.ui.TextInput(label="What is your Runescape username?",                 placeholder="e.g. Zezima",   max_length=12)
     q2 = discord.ui.TextInput(label="What is your time zone?",                          placeholder="e.g. GMT, EST", max_length=50)
     q3 = discord.ui.TextInput(label="What is your total level?",                        placeholder="e.g. 2277",     max_length=10)
@@ -173,7 +171,7 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
         await db.commit()
 
         async with db.execute(
-            "SELECT applications_review_channel_id FROM guild_config WHERE guild_id = ?",
+            "SELECT applications_review_channel_id, mod_role_id, admin_role_id FROM guild_config WHERE guild_id = ?",
             (interaction.guild_id,),
         ) as cur:
             cfg = await cur.fetchone()
@@ -183,7 +181,7 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
             if review_ch:
                 embed   = _review_embed(interaction.user, answers, now, duration)
                 view    = ApplicationReviewView(app_id)
-                pings   = " ".join(f"<@&{r}>" for r in REVIEW_PING_ROLES)
+                pings   = " ".join(f"<@&{r}>" for r in cfg[1:] if r)
                 msg     = await review_ch.send(content=pings, embed=embed, view=view)
                 interaction.client.add_view(view, message_id=msg.id)
                 await db.execute("UPDATE applications SET review_message_id = ? WHERE id = ?", (msg.id, app_id))
@@ -200,7 +198,7 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
             await interaction.user.send(embed=discord.Embed(
                 title="✅ Application Submitted",
                 description=(
-                    "Thanks for applying to join **GGs**! "
+                    f"Thanks for applying to join **{NAME}**! "
                     "Our staff team will review your application and get back to you via DM as soon as possible."
                 ),
                 colour=GOLD,
@@ -225,7 +223,7 @@ async def _register_rsn(interaction: discord.Interaction, user_id: int, rsn: str
     if not bot.wom:
         return lines
     try:
-        added = await bot.wom.add_member(rsn)
+        added = await bot.wom.add_member(rsn, WOM_MEMBER_ROLE)
         lines.append("📈 Added to the WOM group." if added else "📈 Already in the WOM group.")
         log.info("WOM group: %s %s", rsn, "added" if added else "already a member")
     except Exception as e:

@@ -141,7 +141,7 @@ class AdminRoleView(discord.ui.View):
 
     @discord.ui.select(
         cls=discord.ui.RoleSelect,
-        placeholder="💎 Member role (Sapphire — granted on application approval)",
+        placeholder="💎 Member role (granted on application approval)",
         min_values=1, max_values=1,
         row=3,
     )
@@ -316,7 +316,7 @@ class AdminIntegrationsModal(discord.ui.Modal, title="Configure Integrations"):
             return
 
         await _upsert_config(interaction, updates)
-        await interaction.response.send_message(embed=success("Integrations updated."), ephemeral=True)
+        await interaction.response.send_message(embed=success("Integrations saved — restart the bot to apply them. Values in `.env` take priority."), ephemeral=True)
 
 
 # ── Post control panel ────────────────────────────────────────────────────────

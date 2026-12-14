@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands, tasks
 
+from bot.clan import LFG_NOTIFY
 from bot.utils.checks import check_is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.rsn import get_link
@@ -13,25 +14,25 @@ from bot.utils.when import TIMEZONES, parse_when
 
 log = logging.getLogger("ggs-bot")
 
-# name: (emoji, default group size, [(role label, role ID), …] that can be notified)
-ACTIVITIES: dict[str, tuple[str, int, list[tuple[str, int]]]] = {
-    "Chambers of Xeric":         ("🦎", 5,  [("CoX Learners", 1418202323473403925), ("CoX Support & Teachers", 1418202229600550968)]),
-    "Theatre of Blood":          ("🦇", 5,  [("ToB Learners", 1417948226451148840), ("ToB Support & Teachers", 1417946290574196857)]),
-    "Theatre of Blood: Hard":    ("💀", 5,  [("Hard Mode ToB", 1474149885434400799)]),
-    "Tombs of Amascut":          ("🐍", 5,  [("ToA Learners", 1418202741817479314), ("ToA Support & Teachers", 1418202658765799525)]),
-    "The Fractured Archive":     ("🪾", 5,  []),
-    "Nex":                       ("🧊", 10, []),
-    "The Nightmare":             ("😴", 5,  []),
-    "Corporeal Beast":           ("👻", 5,  []),
-    "God Wars Dungeon":          ("⚔️", 4,  []),
-    "The Royal Titans":          ("🔥", 2,  []),
-    "Yama":                      ("😈", 2,  []),
-    "The Hueycoatl":             ("🪶", 5,  []),
-    "Wilderness bosses":         ("☠️", 5,  []),
-    "Barbarian Assault":         ("🛡️", 5,  []),
-    "Minigame":                  ("🎮", 5,  []),
-    "Skilling":                  ("⛏️", 5,  []),
-    "Something else":            ("🎯", 5,  []),
+# name: (emoji, default group size). Roles to notify come from lfg_notify in data/clan.json
+ACTIVITIES: dict[str, tuple[str, int]] = {
+    "Chambers of Xeric":         ("🦎", 5),
+    "Theatre of Blood":          ("🦇", 5),
+    "Theatre of Blood: Hard":    ("💀", 5),
+    "Tombs of Amascut":          ("🐍", 5),
+    "The Fractured Archive":     ("🪾", 5),
+    "Nex":                       ("🧊", 10),
+    "The Nightmare":             ("😴", 5),
+    "Corporeal Beast":           ("👻", 5),
+    "God Wars Dungeon":          ("⚔️", 4),
+    "The Royal Titans":          ("🔥", 2),
+    "Yama":                      ("😈", 2),
+    "The Hueycoatl":             ("🪶", 5),
+    "Wilderness bosses":         ("☠️", 5),
+    "Barbarian Assault":         ("🛡️", 5),
+    "Minigame":                  ("🎮", 5),
+    "Skilling":                  ("⛏️", 5),
+    "Something else":            ("🎯", 5),
 }
 
 MAX_HOSTED      = 3
@@ -171,18 +172,19 @@ class CreateView(discord.ui.View):
         self.clear_items()
         activity = discord.ui.Select(placeholder="What are you doing?", options=[
             discord.SelectOption(label=name, value=name, emoji=emoji, default=name == self.activity)
-            for name, (emoji, _, _) in ACTIVITIES.items()
+            for name, (emoji, _) in ACTIVITIES.items()
         ])
         activity.callback = self._on_activity
         self.add_item(activity)
 
-        notify = ACTIVITIES[self.activity][2] if self.activity else []
+        notify = LFG_NOTIFY.get(self.activity, [])
         if notify:
             sel = discord.ui.Select(
                 placeholder="Notify anyone? (optional)", min_values=0, max_values=len(notify),
                 options=[
-                    discord.SelectOption(label=f"Notify {label}", value=str(rid), emoji="🔔", default=rid in self.roles)
-                    for label, rid in notify
+                    discord.SelectOption(label=f"Notify {r['label']}", value=str(r["role_id"]), emoji="🔔",
+                                         default=r["role_id"] in self.roles)
+                    for r in notify
                 ],
             )
             sel.callback = self._on_notify

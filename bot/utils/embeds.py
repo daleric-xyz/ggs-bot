@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import discord
 
+from bot.clan import NAME
 from bot.utils.comps import COMP_TYPES
 
 # Palette
@@ -13,7 +14,7 @@ RED    = 0x8B0000
 BLUE   = 0x3A5F7A
 GREY   = 0x708090
 
-FOOTER_TEXT = "GGS Clan Bot"
+FOOTER_TEXT = f"{NAME} Clan Bot"
 FOOTER_ICON = "https://oldschool.runescape.wiki/w/Special:FilePath/Clan_icon.png"
 
 

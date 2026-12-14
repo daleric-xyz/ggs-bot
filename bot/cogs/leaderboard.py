@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.clan import NAME
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 
@@ -52,7 +53,7 @@ def _leaderboard_container(rows: list[tuple]) -> discord.ui.LayoutView:
     now = datetime.now(timezone.utc)
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(f"## 🏅 GGs Clan Leaderboard\n\n{body}"),
+        discord.ui.TextDisplay(f"## 🏅 {NAME} Clan Leaderboard\n\n{body}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
         discord.ui.ActionRow(

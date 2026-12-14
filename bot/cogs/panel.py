@@ -5,13 +5,12 @@ import logging
 import discord
 from discord import app_commands
 from discord.ext import commands
-from pathlib import Path
 
+from bot.clan import LOGO_PATH, NAME
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import announcement_container
 
-LOGO_PATH = Path("assets/clan_logo.png")
 
 log = logging.getLogger("ggs-bot")
 
@@ -104,7 +103,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
         SEP_LG = discord.ui.Separator(spacing=discord.SeparatorSpacing.large)
 
         header_text = discord.ui.TextDisplay(
-            "# GGs Clan Management\n"
+            f"# {NAME} Clan Management\n"
             "Manage clan events, competitions, polls, and announcements. "
             "All actions are mod-only."
         )
@@ -355,7 +354,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
     async def _on_help(self, interaction: discord.Interaction):
         embeds = [
             discord.Embed(
-                title="❓ GGs Bot — Staff Help",
+                title=f"❓ {NAME} Bot — Staff Help",
                 description=(
                     "Quick reference for the clan management panel. "
                     "All buttons are mod/admin only. Use `/admin` to configure channels, roles, and integrations."

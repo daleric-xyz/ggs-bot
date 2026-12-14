@@ -6,47 +6,25 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from bot import clan
 from bot.utils.checks import is_mod
 from bot.utils.comps import COMP_TYPES_SQL
 from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
-# ── Self-assignable role definitions ──────────────────────────────────────────
-
-_GENERAL_ROLES = [
-    ("⚫  Ironman",   1225092647127875684, "You play as an Ironman account"),
-    ("🎉  Events",   1225819572209193084, "Get pinged for clan events"),
-    ("🏅  Leagues",  1305919248786395218, "Interested in seasonal Leagues"),
-    ("🧑‍🏫  Teacher", 1225062331168325694, "Teach raids/bossing — be confident before taking this"),
-]
-
-_RAIDER_ROLES = [
-    ("🧙‍♂️  ToA Support & Teachers", 1418202658765799525, "Help guide others through Tombs of Amascut"),
-    ("🧙  ToA Learners",            1418202741817479314, "Learning Tombs of Amascut"),
-    ("🐉  CoX Support & Teachers",  1418202229600550968, "Assist CoX learners with Chambers of Xeric"),
-    ("🏹  CoX Learners",            1418202323473403925, "Learning Chambers of Xeric"),
-    ("🦇  ToB Support & Teachers",  1417946290574196857, "Support learners in Theatre of Blood"),
-    ("🧛  ToB Learners",            1417948226451148840, "Learning Theatre of Blood"),
-    ("💀  Hard Mode ToB",           1474149885434400799, "Theatre of Blood — Hard Mode"),
-]
-
-_ALL_GENERAL_IDS = {t[1] for t in _GENERAL_ROLES}
-_ALL_RAIDER_IDS  = {t[1] for t in _RAIDER_ROLES}
-
-
 # ── Dynamic role select (ephemeral, per-user) ─────────────────────────────────
 
 class _RoleSelectView(discord.ui.View):
-    def __init__(self, all_ids: set[int], options_def: list[tuple], current_ids: set[int]):
+    def __init__(self, roles: list[dict], current_ids: set[int]):
         super().__init__(timeout=120)
-        self._all_ids = all_ids
+        self._all_ids = {r["role_id"] for r in roles}
         options = [
             discord.SelectOption(
-                label=label, value=str(rid), description=desc,
-                default=rid in current_ids,
+                label=f"{r['emoji']}  {r['name']}", value=str(r["role_id"]), description=r["description"],
+                default=r["role_id"] in current_ids,
             )
-            for label, rid, desc in options_def
+            for r in roles
         ]
         sel = discord.ui.Select(
             placeholder="Select all roles you want — unselecting removes them…",
@@ -92,75 +70,55 @@ def _action_btn(label, style, emoji, custom_id, cb):
     return b
 
 
-class InfoRolesView(discord.ui.LayoutView):
-    def __init__(self):
+class RolePickerView(discord.ui.LayoutView):
+    """A panel listing self-assignable roles, with one button that opens the picker."""
+
+    def __init__(self, key: str, title: str, intro: str, button: str, emoji: str, custom_id: str):
         super().__init__(timeout=None)
+        picker     = clan.ROLE_PICKERS.get(key, {})
+        self.roles = picker.get("roles", [])
+        note       = picker.get("note")
+        lines      = "\n".join(
+            f"{r['emoji']} **{r['name']}** — {r.get('panel_text', r['description'])}" for r in self.roles
+        )
         self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(
-                "## 🎭 Clan Roles\n"
-                "Pick up roles to access special channels and get notified about events. "
-                "Click the button below — your current roles will already be selected, "
-                "so just adjust what you want and confirm.\n\n"
-                "⚫ **Ironman** — You play as an Ironman account\n"
-                "🎉 **Events** — Get pinged for clan events and announcements\n"
-                "🏅 **Leagues** — Interested in seasonal Leagues\n"
-                "🧑‍🏫 **Teacher** — You can teach raids or bossing content\n\n"
-                "-# Teachers are expected to help guide events when needed. "
-                "Only take this if you're confident in the content."
-            ),
+            discord.ui.TextDisplay(f"## {title}\n{intro}\n\n{lines}" + (f"\n\n-# {note}" if note else "")),
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.ActionRow(
-                _action_btn("Get Your Roles", discord.ButtonStyle.primary, "🎭",
-                            "static:info:get_roles", self._on_get_roles),
-            ),
+            discord.ui.ActionRow(_action_btn(button, discord.ButtonStyle.primary, emoji, custom_id, self._on_click)),
             accent_colour=GOLD,
         ))
 
-    async def _on_get_roles(self, interaction: discord.Interaction):
+    async def _on_click(self, interaction: discord.Interaction):
         if not isinstance(interaction.user, discord.Member):
             return
-        current = {r.id for r in interaction.user.roles}
+        if not self.roles:
+            await interaction.response.send_message(embed=error("No roles are set up here yet."), ephemeral=True)
+            return
         await interaction.response.send_message(
             "Select all the roles you want. Unselecting a role you currently have will remove it.",
-            view=_RoleSelectView(_ALL_GENERAL_IDS, _GENERAL_ROLES, current),
+            view=_RoleSelectView(self.roles, {r.id for r in interaction.user.roles}),
             ephemeral=True,
         )
 
 
-class InfoRaiderView(discord.ui.LayoutView):
+class InfoRolesView(RolePickerView):
     def __init__(self):
-        super().__init__(timeout=None)
-        self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(
-                "## ⚔️ Raider Roles\n"
-                "Gain access to raid-specific channels for learners and teachers. "
-                "Click the button — your current roles will already be ticked.\n\n"
-                "🧙‍♂️ **ToA Support & Teachers** — Help guide others through Tombs of Amascut\n"
-                "🧙 **ToA Learners** — Learning Tombs of Amascut\n"
-                "🐉 **CoX Support & Teachers** — Assist CoX learners with Chambers of Xeric\n"
-                "🏹 **CoX Learners** — Learning Chambers of Xeric\n"
-                "🦇 **ToB Support & Teachers** — Support learners in Theatre of Blood\n"
-                "🧛 **ToB Learners** — Learning Theatre of Blood\n"
-                "💀 **Hard Mode ToB** — Theatre of Blood Hard Mode\n\n"
-                "-# These roles connect raiders of all levels. "
-                "Be patient, supportive, and respectful — everyone starts somewhere."
-            ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.ActionRow(
-                _action_btn("Get Raider Roles", discord.ButtonStyle.primary, "⚔️",
-                            "static:info:get_raider_roles", self._on_get_raider),
-            ),
-            accent_colour=GOLD,
-        ))
+        super().__init__(
+            "general", "🎭 Clan Roles",
+            "Pick up roles to access special channels and get notified about events. "
+            "Click the button below — your current roles will already be selected, "
+            "so just adjust what you want and confirm.",
+            "Get Your Roles", "🎭", "static:info:get_roles",
+        )
 
-    async def _on_get_raider(self, interaction: discord.Interaction):
-        if not isinstance(interaction.user, discord.Member):
-            return
-        current = {r.id for r in interaction.user.roles}
-        await interaction.response.send_message(
-            "Select all raider roles you want. Unselecting a role you currently have will remove it.",
-            view=_RoleSelectView(_ALL_RAIDER_IDS, _RAIDER_ROLES, current),
-            ephemeral=True,
+
+class InfoRaiderView(RolePickerView):
+    def __init__(self):
+        super().__init__(
+            "raider", "⚔️ Raider Roles",
+            "Gain access to raid-specific channels for learners and teachers. "
+            "Click the button — your current roles will already be ticked.",
+            "Get Raider Roles", "⚔️", "static:info:get_raider_roles",
         )
 
 
@@ -197,7 +155,7 @@ def _build_stats_view(
     now  = datetime.now(timezone.utc)
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(f"## 🛡️ Gielinor Guardians\n\n{body}"),
+        discord.ui.TextDisplay(f"## 🛡️ {clan.FULL_NAME}\n\n{body}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
         accent_colour=GOLD,
@@ -205,105 +163,49 @@ def _build_stats_view(
     return view
 
 
+def _rank_lines(ranks: list[dict]) -> str:
+    return "\n".join(f"{r.get('emoji', '•')} <@&{r['role_id']}> — {r['description']}" for r in ranks)
+
+
 def _build_ranks_view(apply_channel_id: int | None) -> discord.ui.LayoutView:
-    apply_line = (
-        f"\n\n**New to the clan?** Apply in <#{apply_channel_id}>."
-        if apply_channel_id else ""
-    )
-
-    view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(
-            "## 🏅 Clan Ranks\n\n"
-
-            "**Staff**\n"
-            "<:quester:1275843087712780349> <@&776521890915287041> — Owner of the clan.\n"
-            "<:Moderator:1240976951234002944> <@&1225120722968383608> — Administrative staff.\n"
-            "<:Gamer:1275843125289418752> <@&1252196010718138429> — Moderates the Discord and clan chat.\n"
-            "<:wom:1225222910281781341> <@&1392118325852766238> — Retired staff. Always welcome back!\n\n"
-
+    parts = ["## 🏅 Clan Ranks"]
+    if clan.STAFF_RANKS:
+        parts.append(f"**Staff**\n{_rank_lines(clan.STAFF_RANKS)}")
+    if clan.RANKS or clan.SPECIAL_RANKS:
+        parts.append(
             "**Member Ranks**\n"
             "*Earned through loyalty, activity, and contribution to the clan.*\n\n"
-            "<:Sapphire:1252185647687663660> <@&1225080666929233931> — New member of the Gielinor Guardians.\n"
-            "<:Opal:1421588273922576466> <@&1421591889634791577> — 1 month. Getting settled in and showing consistency.\n"
-            "<:Emerald:1252185623889055825> <@&1252195333937823796> — 3 months. Active in Discord or clan chat, engaging in events.\n"
-            "<:Jade:1252185478850154557> <@&1421604477936603286> — 6 months. Regularly seen in clan chat and Discord, supporting others.\n"
-            "<:Ruby:1252185585444065380> <@&1252195469791068202> — 9 months. Consistently active, participating in events.\n"
-            "<:Diamond:1252185559972184124> <@&1252195619225997352> — 1 year. Noticeably active, helpful toward members.\n"
-            "<:Dragonstone:1286249785388699720> <@&1286258680114843658> — 15 months. Active in clan chat and regularly attending events.\n"
-            "<:Onyx:1252185533870899223> <@&1252195765728837632> — 18 months. Frequently attending and helping with events.\n"
-            "<:Zenyte:1252185502480728084> <@&1225057744847900712> — 2 years. Strong presence in Discord and clan chat. Veteran rank.\n"
-            "<:RedTopaz:1421588490646196294> <@&1421591724068704296> — Trusted long-term member. Reliably helps others — a step above standard member ranks.\n\n"
+            + _rank_lines(clan.RANKS + clan.SPECIAL_RANKS)
+        )
+    if clan.OTHER_RANKS:
+        parts.append(f"**Other**\n{_rank_lines(clan.OTHER_RANKS)}")
+    parts.append(
+        "**Obtaining Ranks**\n"
+        "Ranks are earned through loyalty, contribution, and activity within the clan. "
+        "If you feel you meet the criteria for the next rank, open a **support ticket** to request a review. "
+        "Begging for ranks will not be tolerated."
+    )
+    if apply_channel_id:
+        parts.append(f"**New to the clan?** Apply in <#{apply_channel_id}>.")
 
-            "**Other**\n"
-            "<:guest:1225350635352883241> <@&1228711267481419918> — Guest in clan chat.\n\n"
-
-            "**Obtaining Ranks**\n"
-            "Ranks are earned through loyalty, contribution, and activity within the clan. "
-            "If you feel you meet the criteria for the next rank, open a **support ticket** to request a review. "
-            "Begging for ranks will not be tolerated."
-            f"{apply_line}"
-        ),
-        accent_colour=GOLD,
-    ))
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(discord.ui.TextDisplay("\n\n".join(parts)), accent_colour=GOLD))
     return view
 
 
 # ── Rules builder ────────────────────────────────────────────────────────────
 
 def _build_rules_view() -> discord.ui.LayoutView:
+    rules = "\n\n".join(f"**{i}. {r['title']}**\n{r['text']}" for i, r in enumerate(clan.RULES, 1))
+    items = [discord.ui.TextDisplay(f"## 📜 Clan Rules\n\n{rules}")]
+    if clan.CONSEQUENCES:
+        lines = "\n".join(f"**{c['title']}** — {c['text']}" for c in clan.CONSEQUENCES)
+        items += [
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
+            discord.ui.TextDisplay(f"## ⚖️ Consequences\n\n{lines}"),
+        ]
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(
-            "## 📜 Clan Rules\n\n"
-
-            "**1. Be Civil & Respectful**\n"
-            "Treat everyone with respect. Harassment, hate speech, sexism, and racism "
-            "will not be tolerated under any circumstances.\n\n"
-
-            "**2. Mind Your Content**\n"
-            "No sexual or offensive content. This is a clan for adults (18+), "
-            "but keep it appropriate for a shared space.\n\n"
-
-            "**3. No Scamming or Account Sharing**\n"
-            "All members must be clear from RuneWatch. Any scams will be reported to Jagex. "
-            "Discussion of third-party software or account sharing is strictly prohibited.\n\n"
-
-            "**4. No Begging**\n"
-            "Ranks are earned through loyalty and activity over time — they are not granted on request.\n\n"
-
-            "**5. No Botting or Real World Trading**\n"
-            "Promoting bots or RWT violates Jagex's rules and will result in an immediate ban from the clan.\n\n"
-
-            "**6. Members Only**\n"
-            "This Discord is for current or prospective clan members only.\n\n"
-
-            "**7. Match Your Nickname to Your RSN**\n"
-            "Keep your Discord nickname set to your in-game RuneScape name so staff can identify you.\n\n"
-
-            "**8. No Friendly Fire**\n"
-            "Do not target clan members in the Wilderness unless it has been agreed upon beforehand "
-            "as part of a clan event.\n\n"
-
-            "**9. Speak Up**\n"
-            "Report any rule violations or concerns to staff. We rely on the community to keep "
-            "this a welcoming place for everyone.\n\n"
-
-            "**10. Split Your Drops**\n"
-            "All drops in duo or group content must be split between everyone taking part, "
-            "unless explicitly agreed otherwise **before** the activity begins."
-        ),
-        discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
-        discord.ui.TextDisplay(
-            "## ⚖️ Consequences\n\n"
-            "**1st Offence** — A formal warning regarding your conduct.\n"
-            "**2nd Offence** — A second warning. Continued misconduct may result in removal from the clan.\n"
-            "**3rd Offence** — Permanent ban from both the clan and Discord.\n"
-            "**Serious Offences** — Staff reserve the right to immediately remove any member "
-            "for severe infractions without prior warning."
-        ),
-        accent_colour=GOLD,
-    ))
+    view.add_item(discord.ui.Container(*items, accent_colour=GOLD))
     return view
 
 
@@ -411,11 +313,10 @@ class InfoPanel(commands.Cog):
         # 2 — Ranks
         ranks_msg = await target.send(view=_build_ranks_view(apply_id))
 
-        # 3 — General roles (persistent)
-        roles_msg = await target.send(view=InfoRolesView())
-
-        # 4 — Raider roles (persistent)
-        raider_msg = await target.send(view=InfoRaiderView())
+        # 3 & 4 — General and raider role pickers (persistent), if any roles are set up
+        picker_ids = []
+        for picker in (InfoRolesView(), InfoRaiderView()):
+            picker_ids.append((await target.send(view=picker)).id if picker.roles else None)
 
         await db.execute(
             """
@@ -431,7 +332,7 @@ class InfoPanel(commands.Cog):
                 info_raider_message_id = excluded.info_raider_message_id
             """,
             (guild.id, target.id, stats_msg_id,
-             ranks_msg.id, roles_msg.id, raider_msg.id),
+             ranks_msg.id, *picker_ids),
         )
         await db.commit()
 
@@ -462,6 +363,10 @@ class InfoPanel(commands.Cog):
             await interaction.followup.send(
                 embed=error("No channel specified and none previously configured."), ephemeral=True
             )
+            return
+
+        if not clan.RULES:
+            await interaction.followup.send(embed=error("No rules are set up in `data/clan.json`."), ephemeral=True)
             return
 
         msg = await target.send(view=_build_rules_view())

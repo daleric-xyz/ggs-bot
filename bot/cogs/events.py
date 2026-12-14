@@ -4,19 +4,18 @@ import io
 import json
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from discord.http import Route
 
+from bot.clan import LOGO_PATH
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.rsn import get_link
 from bot.utils.containers import EventsBoardView, events_board_container, event_announce_container, rich_event_container
 
-LOGO_PATH = Path("assets/clan_logo.png")
 
 log = logging.getLogger("ggs-bot")
 

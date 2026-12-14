@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands, tasks
 
+from bot.clan import RANKS, SPECIAL_RANKS, STAFF_RANKS
 from bot.utils.checks import check_is_mod
 from bot.utils.comps import COMP_TYPES, COMP_TYPES_SQL, get_item, unit as comp_unit
 from bot.utils.embeds import GOLD, error, success
@@ -14,23 +15,8 @@ from bot.utils.rsn import auto_link, get_link, get_links, member_name, rsn_key, 
 
 log = logging.getLogger("ggs-bot")
 
-# Time-based ranks from the info panel: (name, role ID, days in clan)
-RANKS = [
-    ("Sapphire",    1225080666929233931, 0),
-    ("Opal",        1421591889634791577, 30),
-    ("Emerald",     1252195333937823796, 91),
-    ("Jade",        1421604477936603286, 182),
-    ("Ruby",        1252195469791068202, 274),
-    ("Diamond",     1252195619225997352, 365),
-    ("Dragonstone", 1286258680114843658, 456),
-    ("Onyx",        1252195765728837632, 547),
-    ("Zenyte",      1225057744847900712, 730),
-]
-
-# Staff, retired staff and Red Topaz aren't on the time-based ladder
-EXCLUDED_ROLES = {
-    776521890915287041, 1225120722968383608, 1252196010718138429, 1392118325852766238, 1421591724068704296,
-}
+# Staff and hand-given ranks aren't on the time-based ladder
+EXCLUDED_ROLES = {r["role_id"] for r in STAFF_RANKS + SPECIAL_RANKS}
 
 PAGE_SIZE = 15
 
@@ -60,13 +46,13 @@ def _ranks_due(guild: discord.Guild, memberships: list[dict], links: dict[str, i
         if role_ids & EXCLUDED_ROLES:
             continue
         tenure  = _days_since(m["createdAt"], now)
-        held    = max((i for i, (_, rid, _) in enumerate(RANKS) if rid in role_ids), default=-1)
-        earned  = max(i for i, (_, _, days) in enumerate(RANKS) if days <= tenure)
+        held    = max((i for i, r in enumerate(RANKS) if r["role_id"] in role_ids), default=-1)
+        earned  = max((i for i, r in enumerate(RANKS) if r["days"] <= tenure), default=-1)
         if earned > held:
             due.append({
                 "member": member, "rsn": rsn, "tenure": tenure, "idle": _inactive_days(m, now),
-                "current": RANKS[held][0] if held >= 0 else "No rank",
-                "next": RANKS[earned][0], "role_id": RANKS[earned][1],
+                "current": RANKS[held]["name"] if held >= 0 else "No rank",
+                "next": RANKS[earned]["name"], "role_id": RANKS[earned]["role_id"],
             })
     # Active members first — ranks need activity as well as time
     due.sort(key=lambda d: (d["idle"] >= 30, -d["tenure"]))

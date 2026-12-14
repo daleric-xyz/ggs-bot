@@ -20,10 +20,6 @@ from bot.utils.containers import (
 log = logging.getLogger("ggs-bot")
 
 
-_SEED_HOLDERS = []
-_SEED_BALANCE = 0
-
-
 # ── Shared helpers ─────────────────────────────────────────────────────────────
 
 async def _coffer_state(db, guild_id: int) -> tuple[int, int]:
@@ -341,14 +337,8 @@ class Coffer(commands.Cog):
     async def _seed(self, guild_id: int) -> None:
         db = self.bot.db
         await db.execute(
-            "INSERT OR IGNORE INTO coffer_state (guild_id, balance, cap) VALUES (?, ?, 50000000)",
-            (guild_id, _SEED_BALANCE),
+            "INSERT OR IGNORE INTO coffer_state (guild_id, balance, cap) VALUES (?, 0, 50000000)", (guild_id,)
         )
-        for name, balance in _SEED_HOLDERS:
-            await db.execute(
-                "INSERT OR IGNORE INTO coffer_holders (guild_id, name, balance) VALUES (?, ?, ?)",
-                (guild_id, name, balance),
-            )
         await db.commit()
 
     # ── Slash commands ────────────────────────────────────────────────────────

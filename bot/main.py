@@ -55,10 +55,15 @@ class GGSBot(commands.Bot):
         await init_db(self.config.database_path)
         self.db = await connect(self.config.database_path)
 
-        if self.config.wom_group_id:
-            self.wom = WOMClient(self.config.wom_group_id, self.config.wom_verification_code)
-        if self.config.temple_group_id:
-            self.temple = TempleClient(self.config.temple_group_id)
+        # .env wins; otherwise use the group IDs set in /admin → Integrations
+        async with self.db.execute("SELECT MAX(wom_group_id), MAX(temple_group_id) FROM guild_config") as cur:
+            wom_id, temple_id = await cur.fetchone()
+        wom_id    = self.config.wom_group_id or wom_id
+        temple_id = self.config.temple_group_id or temple_id
+        if wom_id:
+            self.wom = WOMClient(wom_id, self.config.wom_verification_code)
+        if temple_id:
+            self.temple = TempleClient(temple_id)
 
         for cog in COGS:
             await self.load_extension(cog)

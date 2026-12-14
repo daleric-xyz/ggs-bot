@@ -11,7 +11,7 @@ from bot.utils.comps import (
     ACTIVITIES, BOSSES, BY_METRIC, COMP_TYPES, COMP_TYPES_SQL, SKILLS, get_item, goal, min_gain,
     unit as comp_unit,
 )
-from bot.utils.embeds import GOLD, competition_results, error, success
+from bot.utils.embeds import FOOTER_TEXT, GOLD, competition_results, error, success
 from bot.utils.containers import competition_container, results_container
 from bot.utils.wiki import sprite
 
@@ -1370,9 +1370,6 @@ class Competitions(commands.Cog):
             await self.restore_preview_views()
 
 
-TRANSCRIPT_CHANNEL_ID = 1225376037861593109
-
-
 async def _post_transcript_log(
     bot: commands.Bot,
     action: str,
@@ -1380,7 +1377,11 @@ async def _post_transcript_log(
     item_name: str,
     user: discord.Member,
 ) -> None:
-    channel = bot.get_channel(TRANSCRIPT_CHANNEL_ID)
+    async with bot.db.execute(
+        "SELECT ticket_log_channel_id FROM guild_config WHERE guild_id = ?", (user.guild.id,)
+    ) as cur:
+        row = await cur.fetchone()
+    channel = bot.get_channel(row[0]) if row and row[0] else None
     if not channel:
         return
     label   = COMP_TYPES[comp_type].label
@@ -1392,7 +1393,7 @@ async def _post_transcript_log(
     )
     embed.add_field(name="Competition", value=f"{label} — **{item_name}**", inline=False)
     embed.add_field(name="Action by",   value=user.mention,                  inline=True)
-    embed.set_footer(text="GGS Clan Bot")
+    embed.set_footer(text=FOOTER_TEXT)
     await channel.send(embed=embed)
 
 

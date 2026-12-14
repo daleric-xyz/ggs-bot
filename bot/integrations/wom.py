@@ -137,7 +137,7 @@ class WOMClient:
             # WOM v2 wraps the created competition under a "competition" key
             return data.get("competition", data)
 
-    async def add_member(self, username: str, role: str = "sapphire") -> bool:
+    async def add_member(self, username: str, role: str = "member") -> bool:
         """Add a player to the WOM group. Returns False if they were already in it."""
         if not self.verification_code:
             raise ValueError("WOM group verification code required to add members.")

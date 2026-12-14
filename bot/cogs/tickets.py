@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.clan import NAME
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
 
@@ -210,7 +211,7 @@ class TicketPanelView(discord.ui.LayoutView):
         super().__init__(timeout=None)
         self.add_item(discord.ui.Container(
             discord.ui.TextDisplay(
-                "# 🎫 GGs Support\n"
+                f"# 🎫 {NAME} Support\n"
                 "Need help or want to raise something with the team? "
                 "Use the menu below to open a ticket and we'll get back to you as soon as possible."
             ),

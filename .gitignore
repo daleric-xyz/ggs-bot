@@ -5,6 +5,9 @@ credentials.json
 service_account*.json
 token.json
 
+# Your clan's settings (copy clan.example.json)
+data/clan.json
+
 # Database
 data/*.db
 data/*.db-shm
