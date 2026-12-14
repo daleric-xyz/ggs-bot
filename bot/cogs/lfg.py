@@ -19,6 +19,7 @@ ACTIVITIES: dict[str, tuple[str, int, list[tuple[str, int]]]] = {
     "Theatre of Blood":          ("🦇", 5,  [("ToB Learners", 1417948226451148840), ("ToB Support & Teachers", 1417946290574196857)]),
     "Theatre of Blood: Hard":    ("💀", 5,  [("Hard Mode ToB", 1474149885434400799)]),
     "Tombs of Amascut":          ("🐍", 5,  [("ToA Learners", 1418202741817479314), ("ToA Support & Teachers", 1418202658765799525)]),
+    "The Fractured Archive":     ("🪾", 5,  []),
     "Nex":                       ("🧊", 10, []),
     "The Nightmare":             ("😴", 5,  []),
     "Corporeal Beast":           ("👻", 5,  []),

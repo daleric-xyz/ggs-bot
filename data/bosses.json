@@ -400,5 +400,17 @@
     "wom_metric": "zulrah",
     "wiki_image": "Zulrah.png",
     "colour": 2977325
+  },
+  {
+    "name": "Mad Angel",
+    "wom_metric": "mad_angel",
+    "wiki_image": "Mad_Angel.png",
+    "colour": 13802262
+  },
+  {
+    "name": "The Fractured Archive",
+    "wom_metric": "the_fractured_archive",
+    "wiki_image": "The_Fractured_Archive_logo.png?width=300",
+    "colour": 6329656
   }
 ]

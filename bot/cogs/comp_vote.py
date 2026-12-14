@@ -7,8 +7,9 @@ import discord
 from discord.ext import commands, tasks
 
 from bot.cogs.competitions import (
-    BOSSES, SKILLS, _next_monday_midnight, _next_rotation_type, _pick_many, _resolve_item,
+    _next_monday_midnight, _next_rotation_type, _pick_many, _resolve_item,
 )
+from bot.utils.comps import BOSSES, SKILLS
 from bot.utils.embeds import GOLD, error
 
 log = logging.getLogger("ggs-bot")

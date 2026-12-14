@@ -381,7 +381,9 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "previewed for staff, then starts Monday at midnight UTC. With no votes, the normal rotation runs.\n"
                     "**Results** — fetch current standings from WOM and optionally post publicly.\n"
                     "**WOM Competitions** — view active WOM competitions for your group.\n"
-                    "Minimum to qualify for points: 30 kc (boss) · 10 kc (raid) · 100k XP (skill)."
+                    "Minimum to qualify for points: 30 kc (boss) · 10 kc (raid) · 100k XP (skill) · 3 collection log slots · 5 clues · 15 rifts.\n"
+                    "**Clues & Minigames** (inside Pick BotW) — Collection Log, Clue Scrolls, or Guardians of the Rift. "
+                    "These are never picked by the vote or rotation."
                 ),
                 inline=False,
             ),

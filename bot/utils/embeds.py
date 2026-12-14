@@ -1,6 +1,9 @@
 """OSRS-themed embed builders used across all cogs."""
-import discord
 from datetime import datetime, timezone
+
+import discord
+
+from bot.utils.comps import COMP_TYPES
 
 # Palette
 GOLD   = 0xC5A028
@@ -73,8 +76,9 @@ def competition_results(
     participants: list[dict],
     thumbnail: str | None = None,
     colour: int = GOLD,
+    unit: str = "kc",
 ) -> discord.Embed:
-    label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    label = COMP_TYPES[comp_type].label
     embed = _base(colour)
     embed.title = f"🏆 {label} Results: {item_name}"
 
@@ -86,7 +90,6 @@ def competition_results(
         for i, p in enumerate(participants[:10]):
             medal = medals[i] if i < 3 else f"`{i + 1}.`"
             gained = p.get("gained", 0)
-            unit = "kc" if comp_type == "botw" else "xp"
             lines.append(f"{medal} **{p['username']}** — {gained:,} {unit}")
         embed.description = "\n".join(lines)
 

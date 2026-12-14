@@ -1,14 +1,16 @@
 """BotW / SotW — auto-scheduler, pool management, WOM integration, results posting."""
-import json
 import logging
 from datetime import datetime, time as dt_time, timezone, timedelta
-from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod, check_is_mod
+from bot.utils.comps import (
+    ACTIVITIES, BOSSES, BY_METRIC, COMP_TYPES, COMP_TYPES_SQL, SKILLS, get_item, goal, min_gain,
+    unit as comp_unit,
+)
 from bot.utils.embeds import GOLD, competition_results, error, success
 from bot.utils.containers import competition_container, results_container
 from bot.utils.wiki import sprite
@@ -18,8 +20,6 @@ log = logging.getLogger("ggs-bot")
 
 RESULTS_RETRY_FOR = timedelta(days=2)
 
-BOSSES: list[dict] = json.loads(Path("data/bosses.json").read_text())
-SKILLS: list[dict] = json.loads(Path("data/skills.json").read_text())
 
 _BOSS_MAP   = {b["name"]:      b for b in BOSSES}
 _BOSS_BY_M  = {b["wom_metric"]: b for b in BOSSES}
@@ -69,7 +69,7 @@ async def _pick_many(
     ) as cur:
         rows = await cur.fetchall()
 
-    item_map = _BOSS_MAP if pool_type == "boss" else _SKILL_MAP
+    item_map = {i["name"]: i for i in items}
     return [item_map[name] for (name,) in rows if name in item_map][:count]
 
 
@@ -92,7 +92,7 @@ async def _next_rotation_type(db, guild_id: int) -> str:
 
 
 def _resolve_item(comp_type: str | None, name: str | None) -> tuple[str, dict] | None:
-    item = (_SKILL_MAP if comp_type == "sotw" else _BOSS_MAP).get(name)
+    item = get_item(comp_type, name)
     return (comp_type, item) if comp_type and item else None
 
 
@@ -186,7 +186,7 @@ async def _run_competition(
     if wom and wom.group_id:
         try:
             data         = await wom.create_competition(
-                title=f"{item['name']} {'BotW' if comp_type == 'botw' else 'SotW'}",
+                title=f"{item['name']} {COMP_TYPES[comp_type].short}",
                 metric=item["wom_metric"],
                 starts_at=start,
                 ends_at=end,
@@ -223,15 +223,14 @@ async def _run_competition(
             announce_msg_id = msg.id
 
     # Create a Discord Scheduled Event so it appears on the 30-day board
-    label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-    noun  = "boss" if comp_type == "botw" else "skill"
-    unit  = "kills" if comp_type == "botw" else "XP"
+    label = COMP_TYPES[comp_type].label
+    noun  = COMP_TYPES[comp_type].noun
     try:
         disc_event = await guild.create_scheduled_event(
             name=f"{label} — {item['name']}",
             description=(
                 f"This week's {noun} is **{item['name']}**. "
-                f"Compete for the most {item['name']} {unit} before the competition ends. "
+                f"Compete to {goal(comp_type, item)} before the competition ends. "
                 f"Progress is tracked automatically via WOM."
                 + (f"\n\n{wom_comp_url}" if wom_comp_url else "")
             ),
@@ -253,7 +252,7 @@ async def _run_competition(
         """,
         (
             guild.id, discord_event_id, wom_id,
-            f"{item['name']} {'BotW' if comp_type == 'botw' else 'SotW'}",
+            f"{item['name']} {COMP_TYPES[comp_type].short}",
             comp_type, item["name"],
             int(start.timestamp()), int(end.timestamp()),
             announce_msg_id,
@@ -261,7 +260,7 @@ async def _run_competition(
     ) as cur:
         pass
     await db.commit()
-    await _mark_used(db, guild.id, "boss" if comp_type == "botw" else "skill", item["name"])
+    await _mark_used(db, guild.id, COMP_TYPES[comp_type].noun, item["name"])
     log.info("%s started: %s — %s to %s (guild=%s)", comp_type.upper(), item["name"], start, end, guild.id)
 
     events_cog = bot.get_cog("Events")
@@ -274,9 +273,9 @@ async def _run_competition(
 # ── Confirmation flow ──────────────────────────────────────────────────────────
 
 def _confirm_embed(comp_type: str, item: dict, recently_used: bool) -> discord.Embed:
-    label    = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-    noun     = "boss" if comp_type == "botw" else "skill"
-    icon     = "🗡️" if comp_type == "botw" else "⚔️"
+    label    = COMP_TYPES[comp_type].label
+    noun     = COMP_TYPES[comp_type].noun
+    icon     = COMP_TYPES[comp_type].icon
     next_end = _next_monday_midnight()
     desc = (
         f"**{item['name']}** has been selected as this week's {noun}.\n\n"
@@ -303,7 +302,7 @@ class CompConfirmView(discord.ui.View):
         await interaction.response.defer(ephemeral=True)
         start  = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=5)
         end    = _next_monday_midnight()
-        label  = "BotW" if self.comp_type == "botw" else "SotW"
+        label  = COMP_TYPES[self.comp_type].short
         wom_error, skipped = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
         if skipped:
             await interaction.followup.send(
@@ -324,8 +323,8 @@ class CompConfirmView(discord.ui.View):
     @discord.ui.button(label="Re-roll", style=discord.ButtonStyle.secondary, emoji="🎲", row=0)
     async def reroll(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
-        pool_type = "boss" if self.comp_type == "botw" else "skill"
-        items     = BOSSES if self.comp_type == "botw" else SKILLS
+        pool_type = COMP_TYPES[self.comp_type].noun
+        items     = COMP_TYPES[self.comp_type].items
         new_item  = await _pick_from_pool(
             interaction.client.db, self.guild_id, pool_type, items, exclude=self.item["name"]
         )
@@ -357,7 +356,7 @@ class ForceStartView(discord.ui.View):
         wom_error, _ = await _run_competition(
             interaction.client, interaction.guild, self.comp_type, self.item, self.start, self.end, force=True,
         )
-        label = "BotW" if self.comp_type == "botw" else "SotW"
+        label = COMP_TYPES[self.comp_type].short
         msg   = f"{label} started: **{self.item['name']}** (running alongside the existing one)"
         if wom_error:
             msg += f"\n\n⚠️ WOM competition creation failed — results won't be tracked automatically.\nError: `{wom_error}`"
@@ -399,7 +398,7 @@ class CompDateModal(discord.ui.Modal, title="Set Competition Dates"):
             )
             return
         await interaction.response.defer(ephemeral=True)
-        label = "BotW" if self.comp_type == "botw" else "SotW"
+        label = COMP_TYPES[self.comp_type].short
         wom_error, skipped = await _run_competition(interaction.client, interaction.guild, self.comp_type, self.item, start, end)
         if skipped:
             await interaction.followup.send(
@@ -463,7 +462,8 @@ class PostResultsView(discord.ui.View):
 BOSS_CATEGORIES: list[tuple[str, list[str]]] = [
     ("🏆 Raids",             ["chambers_of_xeric", "chambers_of_xeric_challenge_mode",
                                "theatre_of_blood", "theatre_of_blood_hard_mode",
-                               "tombs_of_amascut", "tombs_of_amascut_expert"]),
+                               "tombs_of_amascut", "tombs_of_amascut_expert",
+                               "the_fractured_archive"]),
     ("🎮 Minigames",         ["the_gauntlet", "the_corrupted_gauntlet",
                                "tztok_jad", "tzkal_zuk",
                                "wintertodt", "tempoross", "zalcano", "lunar_chests"]),
@@ -481,10 +481,33 @@ BOSS_CATEGORIES: list[tuple[str, list[str]]] = [
     ("💀 Desert Treasure 2", ["duke_sucellus", "the_leviathan", "the_whisperer", "vardorvis"]),
     ("🎯 Other",             ["barrows_chests", "brutus", "bryophyta", "corporeal_beast",
                                "dagannoth_prime", "dagannoth_rex", "dagannoth_supreme",
-                               "giant_mole", "kalphite_queen", "maggot_king", "nightmare", "phosanis_nightmare",
+                               "giant_mole", "kalphite_queen", "mad_angel", "maggot_king", "nightmare", "phosanis_nightmare",
                                "obor", "phantom_muspah", "sarachnis", "scurrius",
                                "the_royal_titans", "vorkath", "yama", "zulrah"]),
 ]
+
+
+ACTIVITY_LABEL = "📜 Clues & Minigames"
+
+
+class _ActivityPickView(discord.ui.View):
+    """Select for clues, collection log, and minigames; calls on_pick(interaction, item)."""
+
+    def __init__(self, on_pick):
+        super().__init__(timeout=60)
+        sel = discord.ui.Select(
+            placeholder="Choose an activity…",
+            options=[
+                discord.SelectOption(
+                    label=a["name"], value=a["name"], description=f"{a['min_gain']}+ {a['unit']} to earn points",
+                )
+                for a in ACTIVITIES
+            ],
+        )
+        async def on_select(interaction: discord.Interaction):
+            await on_pick(interaction, get_item("aotw", sel.values[0]))
+        sel.callback = on_select
+        self.add_item(sel)
 
 
 class _BossCategorySelect(discord.ui.Select):
@@ -504,7 +527,7 @@ class _BossCategorySelect(discord.ui.Select):
 
 
 class BossCategoryView(discord.ui.View):
-    """Category buttons — click one to get a select with that category's bosses."""
+    """Category buttons — click one to get a select with that category's bosses, or the activities."""
 
     def __init__(self, guild_id: int):
         super().__init__(timeout=120)
@@ -513,6 +536,19 @@ class BossCategoryView(discord.ui.View):
             btn          = discord.ui.Button(label=label, style=discord.ButtonStyle.primary, row=i // 4)
             btn.callback = self._make_callback(metrics)
             self.add_item(btn)
+        btn          = discord.ui.Button(label=ACTIVITY_LABEL, style=discord.ButtonStyle.success, row=2)
+        btn.callback = self._on_activities
+        self.add_item(btn)
+
+    async def _on_activities(self, interaction: discord.Interaction):
+        async def picked(inter: discord.Interaction, item: dict):
+            recently = await _check_recent_use(inter.client.db, self.guild_id, "activity", item["name"])
+            await inter.response.send_message(
+                embed=_confirm_embed("aotw", item, recently),
+                view=CompConfirmView("aotw", item, self.guild_id),
+                ephemeral=True,
+            )
+        await interaction.response.send_message("Choose an activity:", view=_ActivityPickView(picked), ephemeral=True)
 
     def _make_callback(self, metrics: list[str]):
         guild_id = self.guild_id
@@ -652,9 +688,7 @@ class WOMCompSelect(discord.ui.Select):
             return
 
         metric    = comp.get("metric", "")
-        comp_type = "botw" if metric not in [s["wom_metric"] for s in SKILLS] else "sotw"
-        item_map  = _BOSS_MAP if comp_type == "botw" else _SKILL_MAP
-        item      = item_map.get(comp.get("title", metric), {})
+        comp_type, item = BY_METRIC.get(metric, ("botw", {}))
         thumb     = sprite(item["wiki_image"]) if item.get("wiki_image") else None
 
         ends_at = datetime.fromisoformat(comp["endsAt"].replace("Z", "+00:00"))
@@ -662,7 +696,7 @@ class WOMCompSelect(discord.ui.Select):
 
         embed = competition_results(
             comp_type, comp.get("title", metric), participants,
-            thumbnail=thumb, colour=item.get("colour", GOLD),
+            thumbnail=thumb, colour=item.get("colour", GOLD), unit=comp_unit(comp_type, item),
         )
         embed.add_field(
             name="Status",
@@ -728,7 +762,7 @@ async def _show_results(interaction: discord.Interaction) -> None:
     now_ts = int(datetime.now(timezone.utc).timestamp())
     async with interaction.client.db.execute(
         "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
-        "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND end_time > ? "
+        f"WHERE guild_id = ? AND event_type IN ({COMP_TYPES_SQL}) AND end_time > ? "
         "ORDER BY start_time DESC",
         (interaction.guild_id, now_ts),
     ) as cur:
@@ -738,7 +772,7 @@ async def _show_results(interaction: discord.Interaction) -> None:
         # Fall back to most recent ended competition
         async with interaction.client.db.execute(
             "SELECT event_type, boss_or_skill, wom_competition_id FROM events "
-            "WHERE guild_id = ? AND event_type IN ('botw','sotw') "
+            f"WHERE guild_id = ? AND event_type IN ({COMP_TYPES_SQL}) "
             "ORDER BY start_time DESC LIMIT 1",
             (interaction.guild_id,),
         ) as cur:
@@ -752,7 +786,7 @@ async def _show_results(interaction: discord.Interaction) -> None:
     if len(active_rows) > 1:
         options = [
             discord.SelectOption(
-                label=f"{'BotW' if r[0] == 'botw' else 'SotW'} — {r[1]}",
+                label=f"{COMP_TYPES[r[0]].short} — {r[1]}",
                 value=f"{r[0]}:{r[1]}:{r[2] or ''}",
             )
             for r in active_rows
@@ -801,7 +835,7 @@ async def _send_results_for(
         except Exception:
             pass
 
-    item          = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
+    item          = get_item(comp_type, item_name) or {}
     wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
     wom_group_url = wom.group_url() if wom else None
     temple_url    = temple.group_url() if temple else None
@@ -852,26 +886,14 @@ async def _show_wom_competitions(interaction: discord.Interaction) -> None:
 
 # ── Automated results posting ──────────────────────────────────────────────────
 
-_RAID_METRICS = {
-    "chambers_of_xeric", "chambers_of_xeric_challenge_mode",
-    "theatre_of_blood", "theatre_of_blood_hard_mode",
-    "tombs_of_amascut", "tombs_of_amascut_expert",
-}
-
-
 def _weekly_awards(comp_type: str, item: dict, participants: list[dict]) -> list[tuple[str, int, int]]:
     """(rsn, placement, points) for everyone who met the threshold — top 3 get placement points, others 1."""
     from bot.cogs.leaderboard import WEEKLY_POINTS, PARTICIPATION_POINTS
-    if comp_type == "sotw":
-        min_gain = 100_000
-    elif item.get("wom_metric") in _RAID_METRICS:
-        min_gain = 10
-    else:
-        min_gain = 30
+    needed = min_gain(comp_type, item)
     return [
         (p["username"], place, WEEKLY_POINTS.get(place, PARTICIPATION_POINTS))
         for place, p in enumerate(participants, 1)
-        if p.get("gained", 0) >= min_gain
+        if p.get("gained", 0) >= needed
     ]
 
 
@@ -896,7 +918,7 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     wom    = getattr(bot, "wom", None)
     temple = getattr(bot, "temple", None)
 
-    item = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
+    item = get_item(comp_type, item_name) or {}
 
     # Fetch start/end times so we can fall back to group gained if there's no WOM comp
     async with db.execute(
@@ -963,7 +985,7 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
             ))
 
     # Points and the results_posted flag go in one transaction, before anything else that can fail
-    event_label = f"{'BotW' if comp_type == 'botw' else 'SotW'} — {item_name}"
+    event_label = f"{COMP_TYPES[comp_type].short} — {item_name}"
     awards      = _weekly_awards(comp_type, item, participants)
     await db.executemany(
         "INSERT INTO point_awards (guild_id, rsn, event_name, event_type, placement, points) "
@@ -1109,13 +1131,13 @@ class Competitions(commands.Cog):
 
         # Flip announcement from "coming up" to "has started"
         async with db.execute(
-            """
+            f"""
             SELECT e.id, e.guild_id, e.event_type, e.boss_or_skill, e.wom_competition_id,
                    e.start_time, e.end_time, e.announcement_message_id,
                    g.events_channel_id
             FROM events e
             LEFT JOIN guild_config g ON g.guild_id = e.guild_id
-            WHERE e.event_type IN ('botw', 'sotw')
+            WHERE e.event_type IN ({COMP_TYPES_SQL})
               AND e.start_time  <= ?
               AND e.start_notified = 0
               AND e.announcement_message_id IS NOT NULL
@@ -1133,7 +1155,7 @@ class Competitions(commands.Cog):
                 continue
             wom    = getattr(self.bot, "wom", None)
             temple = getattr(self.bot, "temple", None)
-            item   = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {})
+            item   = get_item(comp_type, item_name) or {}
             start  = datetime.fromtimestamp(start_ts, tz=timezone.utc)
             end    = datetime.fromtimestamp(end_ts, tz=timezone.utc)
             view   = competition_container(
@@ -1161,10 +1183,10 @@ class Competitions(commands.Cog):
 
         # Post results when competitions end
         async with db.execute(
-            """
+            f"""
             SELECT e.id, e.guild_id, e.event_type, e.boss_or_skill, e.wom_competition_id
             FROM events e
-            WHERE e.event_type IN ('botw', 'sotw')
+            WHERE e.event_type IN ({COMP_TYPES_SQL})
               AND e.end_time  <= ?
               AND e.results_posted = 0
             """,
@@ -1235,7 +1257,7 @@ class Competitions(commands.Cog):
             comp_type, item = chosen or (await _choose_next(self.bot, guild))[:2]
 
             log.info("weekly_scheduler: %s → %s (guild=%s)", comp_type.upper(), item["name"], guild_id)
-            label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+            label = COMP_TYPES[comp_type].label
             wom_error, skipped = await _run_competition(self.bot, guild, comp_type, item, start, end)
             if skipped:
                 await _alert_staff(
@@ -1295,8 +1317,8 @@ class Competitions(commands.Cog):
                 pings.append(f"<@&{admin_role_id}>")
             ping_content = " ".join(pings) or None
 
-            label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-            icon  = "🗡️" if comp_type == "botw" else "⚔️"
+            label = COMP_TYPES[comp_type].label
+            icon  = COMP_TYPES[comp_type].icon
             embed = discord.Embed(
                 title=f"{icon} Upcoming {label} — Review Required",
                 description=(
@@ -1309,7 +1331,7 @@ class Competitions(commands.Cog):
                 colour=item.get("colour", GOLD),
             )
             if item.get("wiki_image"):
-                embed.set_thumbnail(url=f"https://oldschool.runescape.wiki/images/{item['wiki_image'].replace(' ', '_')}")
+                embed.set_thumbnail(url=sprite(item["wiki_image"]))
 
             view = CompReviewView(guild_id, comp_type, item)
             try:
@@ -1333,7 +1355,7 @@ class Competitions(commands.Cog):
         for guild_id, comp_type, item_name, msg_id in rows:
             if not comp_type or not item_name:
                 continue
-            item = (_BOSS_MAP if comp_type == "botw" else _SKILL_MAP).get(item_name, {"name": item_name})
+            item = get_item(comp_type, item_name) or {"name": item_name}
             view = CompReviewView(guild_id, comp_type, item)
             self.bot.add_view(view, message_id=msg_id)
             log.info("restore_preview_views: restored CompReviewView guild=%s msg=%s", guild_id, msg_id)
@@ -1361,7 +1383,7 @@ async def _post_transcript_log(
     channel = bot.get_channel(TRANSCRIPT_CHANNEL_ID)
     if not channel:
         return
-    label   = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+    label   = COMP_TYPES[comp_type].label
     colours = {"approved": 0x3C6E3C, "amended": 0x3A5F7A, "cancelled": 0x8B0000}
     embed   = discord.Embed(
         title=f"📋 Competition Review — {action.title()}",
@@ -1425,7 +1447,7 @@ class CompReviewView(discord.ui.View):
         await db.commit()
         await self._mark_done(db, interaction)
         await _post_transcript_log(interaction.client, "approved", self.comp_type, self.item["name"], interaction.user)
-        label = "BotW" if self.comp_type == "botw" else "SotW"
+        label = COMP_TYPES[self.comp_type].short
         await interaction.followup.send(
             embed=success(f"**{self.item['name']}** {label} approved — runs as planned next Monday."),
             ephemeral=True,
@@ -1482,7 +1504,7 @@ async def _apply_amend(
     await db.commit()
     await review_msg.delete()
     await _post_transcript_log(interaction.client, "amended", new_comp_type, new_item["name"], interaction.user)
-    label = "BotW" if new_comp_type == "botw" else "SotW"
+    label = COMP_TYPES[new_comp_type].short
     await interaction.followup.send(
         embed=success(f"Amended — **{new_item['name']}** will run as next week's {label}."), ephemeral=True
     )
@@ -1496,6 +1518,7 @@ class _AmendTypeView(discord.ui.View):
         for label, emoji, comp_type in [
             ("Boss of the Week", "🗡️", "botw"),
             ("Skill of the Week", "⚔️", "sotw"),
+            ("Clues & Minigames", "📜", "aotw"),
         ]:
             btn          = discord.ui.Button(label=label, style=discord.ButtonStyle.primary, emoji=emoji)
             btn.callback = self._make_cb(comp_type)
@@ -1508,6 +1531,12 @@ class _AmendTypeView(discord.ui.View):
                     "Pick a boss category:",
                     view=_BossAmendCategoryView(self.review_view, self.review_msg, comp_type),
                     ephemeral=True,
+                )
+            elif comp_type == "aotw":
+                async def picked(inter: discord.Interaction, item: dict):
+                    await _apply_amend(inter, self.review_view, self.review_msg, item, comp_type)
+                await interaction.response.send_message(
+                    "Pick an activity:", view=_ActivityPickView(picked), ephemeral=True,
                 )
             else:
                 await interaction.response.send_message(

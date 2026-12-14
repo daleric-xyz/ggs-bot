@@ -24,7 +24,8 @@ A single persistent message posted to a staff channel containing all management 
 - **Manual override** — Pick BotW / Pick SotW shows a confirmation step with options to set custom dates, re-roll, or cancel; warns if the same item was used in the last 14 days
 - **Automatic results** — standings fetched from WOM and posted when each competition ends; if WOM is down it retries every 30 minutes for two days, then alerts staff
 - **Standings button** on announcements and the leaderboard — live top 10 plus your own position
-- **Participation thresholds** — minimum 30 kc (bosses), 10 kc (raids), or 100k XP (skills) required to qualify for leaderboard points
+- **Clues & Minigames** — staff can also run a Collection Log, Clue Scrolls, or Guardians of the Rift week from **Pick BotW** (never picked by the vote or rotation)
+- **Participation thresholds** — minimum 30 kc (bosses), 10 kc (raids), or 100k XP (skills), 3 slots (collection log), 5 (clues), or 15 (Guardians of the Rift) required to qualify for leaderboard points
 - **Pool management** — 67 bosses and 25 skills with least-recently-used rotation; individual items can be excluded per guild via `/pool exclude`
 - WOM and TempleOSRS links included in all competition posts
 

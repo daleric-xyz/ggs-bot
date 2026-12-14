@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import discord
 
 from bot.utils.wiki import sprite
+from bot.utils.comps import COMP_TYPES, goal, unit as comp_unit
 from bot.utils.embeds import GOLD
 from bot.utils.coffer import format_gp
 
@@ -37,10 +38,9 @@ def competition_container(
     wom_group_url: str | None = None,
     temple_url: str | None = None,
 ) -> discord.ui.LayoutView:
-    icon    = "🗡️" if comp_type == "botw" else "⚔️"
-    label   = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-    noun    = "boss" if comp_type == "botw" else "skill"
-    unit    = "kills" if comp_type == "botw" else "XP"
+    icon    = COMP_TYPES[comp_type].icon
+    label   = COMP_TYPES[comp_type].label
+    noun    = COMP_TYPES[comp_type].noun
     colour  = item.get("colour", GOLD)
     now     = datetime.now(timezone.utc)
     heading = f"## {icon} {label} {'has started!' if start <= now else 'is coming up!'}\n### This week's {noun} is **{item['name']}**"
@@ -66,7 +66,7 @@ def competition_container(
         ),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(
-            f"Compete for the most {item['name']} {unit} before the competition ends. "
+            f"Compete to {goal(comp_type, item)} before the competition ends. "
             f"Your progress is tracked automatically via WOM."
         ),
     ]
@@ -99,8 +99,8 @@ def results_container(
     wom_group_url: str | None = None,
     temple_url: str | None = None,
 ) -> discord.ui.LayoutView:
-    label  = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-    unit   = "kc" if comp_type == "botw" else "xp"
+    label  = COMP_TYPES[comp_type].label
+    unit   = comp_unit(comp_type, item)
     colour = item.get("colour", GOLD)
 
     medals = ["🥇", "🥈", "🥉"]
@@ -273,10 +273,10 @@ class EventsBoardView(discord.ui.LayoutView):
             inline=False,
         )
         embed.add_field(
-            name="🏆 Boss & Skill of the Week",
+            name="🏆 Weekly Competitions",
             value=(
                 "Weekly competitions tracked automatically via **Wise Old Man**.\n"
-                "Your kills and XP are counted as long as your RSN is in the clan's WOM group.\n"
+                "Your kills, XP, and clues are counted as long as your RSN is in the clan's WOM group.\n"
                 "A new post goes out when the competition starts and again when results are in."
             ),
             inline=False,

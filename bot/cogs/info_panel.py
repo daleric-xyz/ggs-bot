@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
+from bot.utils.comps import COMP_TYPES_SQL
 from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
@@ -355,7 +356,7 @@ class InfoPanel(commands.Cog):
 
         db = self.bot.db
         async with db.execute(
-            "SELECT title FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') "
+            f"SELECT title FROM events WHERE guild_id = ? AND event_type IN ({COMP_TYPES_SQL}) "
             "AND end_time > ? ORDER BY end_time ASC LIMIT 1",
             (guild.id, int(datetime.now(timezone.utc).timestamp())),
         ) as cur:

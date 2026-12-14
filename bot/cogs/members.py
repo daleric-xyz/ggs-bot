@@ -8,6 +8,7 @@ import discord
 from discord.ext import commands, tasks
 
 from bot.utils.checks import check_is_mod
+from bot.utils.comps import COMP_TYPES, COMP_TYPES_SQL, get_item, unit as comp_unit
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.rsn import auto_link, get_link, get_links, member_name, rsn_key, set_link, valid_rsn
 
@@ -427,7 +428,7 @@ class Members(commands.Cog):
         mine  = [a for a in awards if rsn_key(a[0]) == key]
         embed = discord.Embed(title=f"🏅 {rsn}", colour=GOLD)
         if not mine:
-            embed.description = "No points yet — take part in a Boss or Skill of the Week to earn some."
+            embed.description = "No points yet — take part in a weekly competition to earn some."
         else:
             rank = 1 + sum(t > totals[key] for t in totals.values())
             wins = sum(a[2] == 1 for a in mine)
@@ -446,7 +447,7 @@ class Members(commands.Cog):
         now     = int(datetime.now(timezone.utc).timestamp())
         async with db.execute(
             "SELECT event_type, boss_or_skill, wom_competition_id, end_time FROM events "
-            "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND wom_competition_id IS NOT NULL "
+            f"WHERE guild_id = ? AND event_type IN ({COMP_TYPES_SQL}) AND wom_competition_id IS NOT NULL "
             "AND start_time <= ? ORDER BY end_time DESC LIMIT 5",
             (interaction.guild_id, now),
         ) as cur:
@@ -466,7 +467,7 @@ class Members(commands.Cog):
                 log.warning("Standings lookup failed for %s: %s", wom_id, e)
                 embeds.append(error(f"Couldn't load **{name}** from WOM — try again in a minute."))
                 continue
-            unit   = "kc" if comp_type == "botw" else "xp"
+            unit   = comp_unit(comp_type, get_item(comp_type, name))
             active = [p for p in standings if p["gained"] > 0]
             lines  = [
                 f"{medals[i] if i < 3 else f'`{i + 1}.`'} **{p['username']}** — {p['gained']:,} {unit}"
@@ -481,7 +482,7 @@ class Members(commands.Cog):
                 else:
                     lines.append("\n**You:** nothing gained yet")
             embed = discord.Embed(
-                title=f"{'🗡️' if comp_type == 'botw' else '⚔️'} {name}",
+                title=f"{COMP_TYPES[comp_type].icon} {name}",
                 url=wom.competition_url(wom_id),
                 description="\n".join(lines) or "Nobody has gained anything yet — you could be first!",
                 colour=GOLD,

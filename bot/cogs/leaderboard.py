@@ -22,10 +22,11 @@ def _info_container() -> discord.ui.LayoutView:
     view.add_item(discord.ui.Container(
         discord.ui.TextDisplay(
             "## 🏆 How Points Are Earned\n\n"
-            "**⚔️ Weekly BotW / SotW**\n"
+            "**⚔️ Weekly Competitions**\n"
             "🥇 1st — **10 pts**  ·  🥈 2nd — **6 pts**  ·  🥉 3rd — **3 pts**\n"
             "Participation (meet threshold) — **1 pt**\n"
-            "*Threshold: 30kc boss · 10kc raid · 100k XP skill*\n\n"
+            "*Threshold: 30kc boss · 10kc raid · 100k XP skill*\n"
+            "*Activities: 3 collection log slots · 5 clues · 15 rifts*\n\n"
             "**🎯 Special Events** *(Bingo, Tile Race, Pub Quiz, Hide & Seek, etc.)*\n"
             "Points awarded by mods — amount varies by event."
         ),
@@ -210,16 +211,16 @@ class Leaderboard(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
-        """Edit the live leaderboard in place once per start, so layout changes show without a repost."""
+        """Edit the live leaderboard and points guide in place once per start, so layout changes show without a repost."""
         if self._synced:
             return
         self._synced = True
         async with self.bot.db.execute(
-            "SELECT guild_id, leaderboard_channel_id, leaderboard_message_id FROM guild_config "
+            "SELECT guild_id, leaderboard_channel_id, leaderboard_message_id, leaderboard_info_message_id FROM guild_config "
             "WHERE leaderboard_channel_id IS NOT NULL AND leaderboard_message_id IS NOT NULL"
         ) as cur:
             rows = await cur.fetchall()
-        for guild_id, ch_id, msg_id in rows:
+        for guild_id, ch_id, msg_id, info_id in rows:
             channel = self.bot.get_channel(ch_id)
             if channel:
                 try:
@@ -228,6 +229,11 @@ class Leaderboard(commands.Cog):
                     )
                 except discord.HTTPException as e:
                     log.warning("Could not update the leaderboard message: %s", e)
+                if info_id:
+                    try:
+                        await channel.get_partial_message(info_id).edit(view=_info_container())
+                    except discord.HTTPException as e:
+                        log.warning("Could not update the points guide: %s", e)
 
     points = app_commands.Group(name="points", description="Manage clan points")
 

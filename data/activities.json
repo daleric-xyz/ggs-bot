@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Collection Log",
+    "wom_metric": "collections_logged",
+    "wiki_image": "Collection_log_detail.png?width=300",
+    "colour": 9127187,
+    "unit": "slots",
+    "goal": "fill the most new collection log slots",
+    "min_gain": 3
+  },
+  {
+    "name": "Clue Scrolls",
+    "wom_metric": "clue_scrolls_all",
+    "wiki_image": "Clue_scroll_detail.png?width=300",
+    "colour": 13214315,
+    "unit": "clues",
+    "goal": "complete the most clue scrolls of any tier",
+    "min_gain": 5
+  },
+  {
+    "name": "Guardians of the Rift",
+    "wom_metric": "guardians_of_the_rift",
+    "wiki_image": "The_Great_Guardian.png?width=300",
+    "colour": 3050416,
+    "unit": "rifts",
+    "goal": "close the most rifts",
+    "min_gain": 15
+  }
+]
