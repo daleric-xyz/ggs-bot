@@ -29,6 +29,7 @@ COGS = [
     "bot.cogs.members",
     "bot.cogs.comp_vote",
     "bot.cogs.maintenance",
+    "bot.cogs.lfg",
 ]
 
 

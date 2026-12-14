@@ -48,6 +48,14 @@ A single persistent message posted to a staff channel containing all management 
 - **Ranks Due** — staff list of members whose time in the clan (WOM join date) has earned a higher rank, with a Promote button for the Discord role
 - **Inactive** — staff list of members with no WOM gains for 30/60/90/180+ days, with CSV download
 
+### Group Finder
+- **Create Group** panel in its own channel — pick an activity, time (`now`, `in 30m`, `20:00`, `tomorrow 8pm`), group size, and minimum
+- Each group gets a card with **Join / Leave / Edit / Close**, its own thread, and a waitlist when full
+- **Minimum members** — cancelled automatically 15 minutes before the start if too few have joined (groups starting sooner get 30 minutes to fill)
+- **Calendar** — confirmed groups starting 2+ hours ahead are added to Discord events and the events board
+- Raid groups can notify the matching learner and support roles, at most once every 3 hours per role
+- Set up in `/admin` → **Group Finder**, including locking the channel to buttons and threads only
+
 ### Event Signups
 - **Sign Up** button on event announcements collects RSN and expected playtime from members
 - Mod access via `/signups list [event]` (shows count + first 20 entries) and `/signups export [event]` (CSV download)
@@ -230,6 +238,7 @@ ggs-bot/
 │   │   ├── tickets.py           # Ticket panel, private channels, transcripts
 │   │   ├── coffer.py            # Clan coffer — donations, staff holdings, transaction log
 │   │   ├── comp_vote.py         # Weekly member vote for the next competition
+│   │   ├── lfg.py               # Group finder — cards, threads, waitlists, calendar
 │   │   ├── members.py           # RSN linking, standings, points, ranks due, inactivity
 │   │   └── maintenance.py       # Nightly database backup
 │   ├── integrations/
@@ -240,6 +249,7 @@ ggs-bot/
 │       ├── embeds.py            # Shared embed builders and colour palette
 │       ├── containers.py        # Components v2 LayoutView builders
 │       ├── backup.py            # SQLite snapshots
+│       ├── when.py              # Parses casual start times ("tomorrow 8pm")
 │       ├── rsn.py               # RSN ↔ Discord link helpers
 │       ├── coffer.py            # GP amount parsing/formatting helpers (e.g. "5m" → 5,000,000)
 │       └── wiki.py              # OSRS wiki sprite URLs

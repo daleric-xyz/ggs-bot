@@ -206,6 +206,10 @@ class EventsBoardView(discord.ui.LayoutView):
             key=lambda e: e.start_time,
         )
 
+        # Discord allows 40 components per message and each event uses two
+        live, more = live[:4], max(0, len(upcoming) - 10)
+        upcoming   = upcoming[:10]
+
         children: list = [
             discord.ui.TextDisplay("## 📅 Clan Events"),
             discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
@@ -249,7 +253,10 @@ class EventsBoardView(discord.ui.LayoutView):
 
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.large),
-            discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
+            discord.ui.TextDisplay(
+                (f"-# +{more} more in the server's Events tab\n" if more else "")
+                + f"-# Last updated {discord.utils.format_dt(now, 'R')}"
+            ),
             discord.ui.ActionRow(help_btn),
         ]
 

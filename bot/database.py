@@ -211,6 +211,45 @@ CREATE TABLE IF NOT EXISTS comp_ballot_votes (
     option_index INTEGER NOT NULL,
     PRIMARY KEY (ballot_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS lfg_groups (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    message_id INTEGER,
+    thread_id  INTEGER,
+    host_id    INTEGER NOT NULL,
+    activity   TEXT    NOT NULL,
+    starts_at  INTEGER NOT NULL,
+    deadline   INTEGER NOT NULL,
+    size       INTEGER NOT NULL,
+    min_size   INTEGER NOT NULL,
+    notes      TEXT,
+    roles      TEXT,
+    status     TEXT    NOT NULL DEFAULT 'open',
+    confirmed  INTEGER NOT NULL DEFAULT 0,
+    warned     INTEGER NOT NULL DEFAULT 0,
+    reminded   INTEGER NOT NULL DEFAULT 0,
+    event_id   INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS lfg_members (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    UNIQUE (group_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS lfg_pings (
+    role_id INTEGER PRIMARY KEY,
+    last_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_timezones (
+    user_id INTEGER PRIMARY KEY,
+    tz      TEXT NOT NULL
+);
 """
 
 # Applied once to existing databases — silently skipped if the column already exists.
@@ -247,6 +286,10 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN comp_pending_comp_type         TEXT",
     "ALTER TABLE guild_config ADD COLUMN comp_pending_item              TEXT",
     "ALTER TABLE guild_config ADD COLUMN comp_pending_message_id        INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN lfg_channel_id                 INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN lfg_panel_message_id           INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN lfg_note_channel_id            INTEGER",
+    "ALTER TABLE guild_config ADD COLUMN lfg_lock_state                 TEXT",
 ]
 
 

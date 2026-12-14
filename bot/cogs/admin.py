@@ -462,6 +462,22 @@ class AdminPanel(discord.ui.View):
         )
         await interaction.response.send_message(embed=embed, view=AdminCompView(), ephemeral=True)
 
+    @discord.ui.button(label="Group Finder", style=discord.ButtonStyle.primary, emoji="🔍", row=2)
+    async def group_finder(self, interaction: discord.Interaction, _: discord.ui.Button):
+        from bot.cogs.lfg import AdminLFGView
+        embed = discord.Embed(
+            title="🔍 Group Finder",
+            description=(
+                "**1.** Pick a channel — the Create Group panel is posted there straight away.\n"
+                "**2.** Optionally pick a channel for a short note whenever a group opens.\n"
+                "**3.** **Lock Typing** makes the channel buttons and threads only. **Unlock Typing** puts every "
+                "role's permissions back as they were.\n\n"
+                "The bot gives itself permission to post in the channels you pick."
+            ),
+            colour=GOLD,
+        )
+        await interaction.response.send_message(embed=embed, view=AdminLFGView(), ephemeral=True)
+
     @discord.ui.button(label="Debug", style=discord.ButtonStyle.secondary, emoji="🔍", row=1)
     async def debug(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
@@ -593,6 +609,7 @@ class AdminPanel(discord.ui.View):
             "leaderboard_info_message_id", "panel_header_message_id",
             "panel_events_message_id", "panel_comp_message_id",
             "panel_polls_message_id", "panel_announce_message_id",
+            "lfg_panel_message_id", "lfg_lock_state",
         }
         fields = []
         for k, v in zip(cols, row):
