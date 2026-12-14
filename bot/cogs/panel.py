@@ -1,6 +1,8 @@
 """Single persistent control panel — one message, all panels combined in one LayoutView."""
+
 import io
 import logging
+from datetime import UTC
 
 import discord
 from discord import app_commands
@@ -8,17 +10,14 @@ from discord.ext import commands
 
 from bot.clan import LOGO_PATH, NAME
 from bot.utils.checks import is_mod
-from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import announcement_container
-
+from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
 S = discord.ButtonStyle
 B = discord.ui.Button
 
-
-# ── Permission helper ─────────────────────────────────────────────────────────
 
 async def _is_mod(interaction: discord.Interaction) -> bool:
     member = interaction.user
@@ -48,10 +47,6 @@ def _btn(label: str, style: discord.ButtonStyle, emoji: str, custom_id: str, cb)
     return b
 
 
-
-
-# ── Event export picker ───────────────────────────────────────────────────────
-
 class EventExportView(discord.ui.View):
     """Two-step export: pick event from select, then click Export."""
 
@@ -60,10 +55,7 @@ class EventExportView(discord.ui.View):
         self.events_map: dict[str, str] = {str(eid): title for eid, title in events}
         self.selected_id: str | None = None
 
-        options = [
-            discord.SelectOption(label=title[:100], value=str(eid))
-            for eid, title in events
-        ]
+        options = [discord.SelectOption(label=title[:100], value=str(eid)) for eid, title in events]
         sel = discord.ui.Select(placeholder="Select an event…", min_values=1, max_values=1, options=options)
         sel.callback = self._on_select
         self.add_item(sel)
@@ -78,21 +70,14 @@ class EventExportView(discord.ui.View):
 
     async def _on_export(self, interaction: discord.Interaction):
         if not self.selected_id:
-            await interaction.response.send_message(
-                embed=error("Please select an event first."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("Please select an event first."), ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         from bot.cogs.events import _signups_csv
-        event_title, csv_file = await _signups_csv(
-            interaction.client.db, interaction.guild_id, int(self.selected_id)
-        )
-        await interaction.followup.send(
-            content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True
-        )
 
+        event_title, csv_file = await _signups_csv(interaction.client.db, interaction.guild_id, int(self.selected_id))
+        await interaction.followup.send(content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True)
 
-# ── Single combined panel ─────────────────────────────────────────────────────
 
 class ClanManagementPanel(discord.ui.LayoutView):
     """All management panels in one message. Discord allows 40 components in total — this is close to it."""
@@ -108,101 +93,84 @@ class ClanManagementPanel(discord.ui.LayoutView):
             "All actions are mod-only."
         )
         header = (
-            discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=logo_url))
-            if logo_url else header_text
+            discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=logo_url)) if logo_url else header_text
         )
 
-        self.add_item(discord.ui.Container(
-            # ── Header ────────────────────────────────────────────────────────
-            header,
-
-            # ── Events ────────────────────────────────────────────────────────
-            discord.ui.TextDisplay(
-                "## 📅 Events\n"
-                "Create and manage clan events — bingo, tile race, XP gathering, and more. "
-                "New events are announced in the events channel and added to the 30-day board."
-            ),
-            discord.ui.ActionRow(
-                _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
-                _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
-                _btn("Refresh Board",   S.secondary, "🔄", "static:events:refresh",  self._on_refresh),
-                _btn("Export Signups",  S.secondary, "📥", "static:events:signups",  self._on_signups),
-            ),
-            SEP_LG,
-
-            # ── Competitions ──────────────────────────────────────────────────
-            discord.ui.TextDisplay(
-                "## 🏆 Competitions\n"
-                "Manage Boss of the Week and Skill of the Week.\n"
-                "**Pick** lets you choose the boss or skill manually — a confirmation step lets you set custom dates before posting. "
-                "Members vote from Thursday to Sunday, and the winner starts automatically on Monday."
-            ),
-            discord.ui.ActionRow(
-                _btn("Pick BotW",        S.success,   "🗡️", "static:comp:pick_botw", self._on_pick_botw),
-                _btn("Pick SotW",        S.success,   "⚔️", "static:comp:pick_sotw", self._on_pick_sotw),
-                _btn("Results",          S.secondary, "🏆", "static:comp:results",   self._on_results),
-                _btn("WOM Competitions", S.secondary, "📜", "static:comp:wom",       self._on_wom),
-            ),
-            SEP_LG,
-
-            # ── Polls ─────────────────────────────────────────────────────────
-            discord.ui.TextDisplay(
-                "## 📊 Polls\n"
-                "Create polls for the clan. "
-                "Members vote using the buttons on each poll message."
-            ),
-            discord.ui.ActionRow(
-                _btn("Create Poll",  S.success,   "📊", "static:polls:create", self._on_create_poll),
-                _btn("Active Polls", S.secondary, "📋", "static:polls:list",   self._on_list_polls),
-            ),
-            SEP_LG,
-
-            # ── Announcements ─────────────────────────────────────────────────
-            discord.ui.TextDisplay(
-                "## 📣 Announcements\n"
-                "Post a clan announcement. "
-                "Defaults to the configured announcements channel — override per post if needed."
-            ),
-            discord.ui.ActionRow(
-                _btn("Post Announcement", S.success, "📣", "static:announce:post", self._on_announce),
-            ),
-            SEP_LG,
-
-            # ── Leaderboard ───────────────────────────────────────────────────
-            discord.ui.TextDisplay(
-                "## 🏅 Leaderboard\n"
-                "Clan points leaderboard. Points are awarded automatically for BotW/SotW top 3, "
-                "and manually for special events (bingo, tile race, etc.).\n"
-                "**Setup:** configure the leaderboard channel in `/admin` → Channels, then click **Post Leaderboard**."
-            ),
-            discord.ui.ActionRow(
-                _btn("Award Points",      S.success,   "🏅", "static:lb:award",   self._on_lb_award),
-                _btn("Post Leaderboard",  S.secondary, "📤", "static:lb:post",    self._on_lb_post),
-                _btn("Point History",     S.secondary, "📋", "static:lb:history", self._on_lb_history),
-            ),
-            SEP_LG,
-
-            # ── Members ───────────────────────────────────────────────────────
-            discord.ui.TextDisplay(
-                "## 👥 Members\n"
-                "See who has earned a new rank, who has gone quiet, and link members to their RSN."
-            ),
-            discord.ui.ActionRow(
-                _btn("Ranks Due",  S.success,   "⬆️", "static:members:ranks",    self._on_ranks_due),
-                _btn("Inactive",   S.secondary, "💤", "static:members:inactive", self._on_inactive),
-                _btn("Link RSN",   S.secondary, "🔗", "static:members:link",     self._on_link_rsn),
-                _btn("Help",       S.secondary, "❓", "static:panel:help",       self._on_help),
-            ),
-
-            accent_colour=GOLD,
-        ))
-
-    # ── Event callbacks ───────────────────────────────────────────────────────
+        self.add_item(
+            discord.ui.Container(
+                header,
+                discord.ui.TextDisplay(
+                    "## 📅 Events\n"
+                    "Create and manage clan events — bingo, tile race, XP gathering, and more. "
+                    "New events are announced in the events channel and added to the 30-day board."
+                ),
+                discord.ui.ActionRow(
+                    _btn("Create Event", S.success, "📅", "static:events:create", self._on_create),
+                    _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
+                    _btn("Refresh Board", S.secondary, "🔄", "static:events:refresh", self._on_refresh),
+                    _btn("Export Signups", S.secondary, "📥", "static:events:signups", self._on_signups),
+                ),
+                SEP_LG,
+                discord.ui.TextDisplay(
+                    "## 🏆 Competitions\n"
+                    "Manage Boss of the Week and Skill of the Week.\n"
+                    "**Pick** lets you choose the boss or skill manually — a confirmation step lets you set custom dates before posting. "
+                    "Members vote from Thursday to Sunday, and the winner starts automatically on Monday."
+                ),
+                discord.ui.ActionRow(
+                    _btn("Pick BotW", S.success, "🗡️", "static:comp:pick_botw", self._on_pick_botw),
+                    _btn("Pick SotW", S.success, "⚔️", "static:comp:pick_sotw", self._on_pick_sotw),
+                    _btn("Results", S.secondary, "🏆", "static:comp:results", self._on_results),
+                    _btn("WOM Competitions", S.secondary, "📜", "static:comp:wom", self._on_wom),
+                ),
+                SEP_LG,
+                discord.ui.TextDisplay(
+                    "## 📊 Polls\nCreate polls for the clan. Members vote using the buttons on each poll message."
+                ),
+                discord.ui.ActionRow(
+                    _btn("Create Poll", S.success, "📊", "static:polls:create", self._on_create_poll),
+                    _btn("Active Polls", S.secondary, "📋", "static:polls:list", self._on_list_polls),
+                ),
+                SEP_LG,
+                discord.ui.TextDisplay(
+                    "## 📣 Announcements\n"
+                    "Post a clan announcement. "
+                    "Defaults to the configured announcements channel — override per post if needed."
+                ),
+                discord.ui.ActionRow(
+                    _btn("Post Announcement", S.success, "📣", "static:announce:post", self._on_announce),
+                ),
+                SEP_LG,
+                discord.ui.TextDisplay(
+                    "## 🏅 Leaderboard\n"
+                    "Clan points leaderboard. Points are awarded automatically for BotW/SotW top 3, "
+                    "and manually for special events (bingo, tile race, etc.).\n"
+                    "**Setup:** configure the leaderboard channel in `/admin` → Channels, then click **Post Leaderboard**."
+                ),
+                discord.ui.ActionRow(
+                    _btn("Award Points", S.success, "🏅", "static:lb:award", self._on_lb_award),
+                    _btn("Post Leaderboard", S.secondary, "📤", "static:lb:post", self._on_lb_post),
+                    _btn("Point History", S.secondary, "📋", "static:lb:history", self._on_lb_history),
+                ),
+                SEP_LG,
+                discord.ui.TextDisplay(
+                    "## 👥 Members\nSee who has earned a new rank, who has gone quiet, and link members to their RSN."
+                ),
+                discord.ui.ActionRow(
+                    _btn("Ranks Due", S.success, "⬆️", "static:members:ranks", self._on_ranks_due),
+                    _btn("Inactive", S.secondary, "💤", "static:members:inactive", self._on_inactive),
+                    _btn("Link RSN", S.secondary, "🔗", "static:members:link", self._on_link_rsn),
+                    _btn("Help", S.secondary, "❓", "static:panel:help", self._on_help),
+                ),
+                accent_colour=GOLD,
+            )
+        )
 
     async def _on_create(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.events import EventPingView
+
         embed = discord.Embed(
             title="📅 Create Event",
             description="Optionally select a role to ping when the event is posted, then click **Continue**.",
@@ -213,6 +181,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
     async def _on_upcoming(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         from bot.utils.containers import events_board_container
+
         events = list(await interaction.guild.fetch_scheduled_events())
         await interaction.followup.send(view=events_board_container(events), ephemeral=True)
 
@@ -243,19 +212,21 @@ class ClanManagementPanel(discord.ui.LayoutView):
         )
         await interaction.followup.send(embed=embed, view=EventExportView(rows), ephemeral=True)
 
-    # ── Competition callbacks ─────────────────────────────────────────────────
-
     async def _on_pick_botw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.competitions import BossCategoryView
+
         await interaction.response.defer(ephemeral=True)
-        await interaction.followup.send("Select a category:", view=BossCategoryView(interaction.guild_id), ephemeral=True)
+        await interaction.followup.send(
+            "Select a category:", view=BossCategoryView(interaction.guild_id), ephemeral=True
+        )
 
     async def _on_pick_sotw(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.competitions import SkillPickView
+
         await interaction.response.defer(ephemeral=True)
         await interaction.followup.send("Select a skill:", view=SkillPickView(interaction.guild_id), ephemeral=True)
 
@@ -263,26 +234,26 @@ class ClanManagementPanel(discord.ui.LayoutView):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.competitions import _show_results
+
         await _show_results(interaction)
 
     async def _on_wom(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.competitions import _show_wom_competitions
-        await _show_wom_competitions(interaction)
 
-    # ── Poll callbacks ────────────────────────────────────────────────────────
+        await _show_wom_competitions(interaction)
 
     async def _on_create_poll(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.polls import _send_poll_prompt
+
         await _send_poll_prompt(interaction)
 
     async def _on_list_polls(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
-        from datetime import timezone
         async with interaction.client.db.execute(
             "SELECT id, question, closes_at FROM polls WHERE guild_id = ? AND is_closed = 0",
             (interaction.guild_id,),
@@ -292,25 +263,24 @@ class ClanManagementPanel(discord.ui.LayoutView):
             return await interaction.response.send_message(embed=error("No active polls."), ephemeral=True)
         embed = discord.Embed(title="📋 Active Polls", colour=GOLD)
         for pid, question, closes_at in rows:
-            ts = discord.utils.format_dt(
-                __import__("datetime").datetime.fromtimestamp(closes_at, tz=timezone.utc), "R"
-            ) if closes_at else "No end time"
+            ts = (
+                discord.utils.format_dt(__import__("datetime").datetime.fromtimestamp(closes_at, tz=UTC), "R")
+                if closes_at
+                else "No end time"
+            )
             embed.add_field(name=f"#{pid} — {question}", value=f"Closes {ts}", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    # ── Announcement callbacks ────────────────────────────────────────────────
 
     async def _on_announce(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         await _send_announce_prompt(interaction)
 
-    # ── Leaderboard callbacks ─────────────────────────────────────────────────
-
     async def _on_lb_award(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.leaderboard import AddPointsModal
+
         await interaction.response.send_modal(AddPointsModal())
 
     async def _on_lb_post(self, interaction: discord.Interaction):
@@ -318,6 +288,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
             return await _deny(interaction)
         await interaction.response.defer(ephemeral=True)
         from bot.cogs.leaderboard import _refresh_leaderboard
+
         await _refresh_leaderboard(interaction.client, interaction.guild)
         await interaction.followup.send("Leaderboard posted/refreshed.", ephemeral=True)
 
@@ -325,6 +296,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.leaderboard import _get_leaderboard
+
         rows = await _get_leaderboard(interaction.client.db, interaction.guild_id)
         if not rows:
             return await interaction.response.send_message(embed=error("No points awarded yet."), ephemeral=True)
@@ -332,8 +304,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
         for rsn, total, wins in rows[:15]:
             embed.add_field(name=rsn, value=f"{total} pts · {wins} win{'s' if wins != 1 else ''}", inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    # ── Member callbacks ──────────────────────────────────────────────────────
 
     async def _on_ranks_due(self, interaction: discord.Interaction):
         if not await _is_mod(interaction):
@@ -349,6 +319,7 @@ class ClanManagementPanel(discord.ui.LayoutView):
         if not await _is_mod(interaction):
             return await _deny(interaction)
         from bot.cogs.members import StaffLinkView
+
         await interaction.response.send_message("Who do you want to link?", view=StaffLinkView(), ephemeral=True)
 
     async def _on_help(self, interaction: discord.Interaction):
@@ -360,7 +331,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "All buttons are mod/admin only. Use `/admin` to configure channels, roles, and integrations."
                 ),
                 colour=GOLD,
-            ).add_field(
+            )
+            .add_field(
                 name="📅 Events",
                 value=(
                     "**Create Event** — opens a form (title, overview, start/end, details). "
@@ -372,7 +344,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "Slash: `/signups list [event]` · `/signups export [event]` · `/event_cancel <id>`"
                 ),
                 inline=False,
-            ).add_field(
+            )
+            .add_field(
                 name="🏆 Competitions",
                 value=(
                     "**Pick BotW / Pick SotW** — choose a boss or skill manually; confirm and optionally set custom dates. "
@@ -386,7 +359,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 ),
                 inline=False,
             ),
-            discord.Embed(colour=GOLD).add_field(
+            discord.Embed(colour=GOLD)
+            .add_field(
                 name="📊 Polls",
                 value=(
                     "**Create Poll** — set a question, 2–4 options, and an optional closing time. "
@@ -395,7 +369,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "When a poll closes, the full voter breakdown is revealed on the poll message."
                 ),
                 inline=False,
-            ).add_field(
+            )
+            .add_field(
                 name="📣 Announcements",
                 value=(
                     "**Post Announcement** — select a channel (defaults to the configured announcements channel), "
@@ -403,7 +378,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "Slash: `/announce` does the same thing."
                 ),
                 inline=False,
-            ).add_field(
+            )
+            .add_field(
                 name="🏅 Leaderboard",
                 value=(
                     "**Award Points** — add points to a player (RSN, amount, reason, optional win flag).\n"
@@ -414,7 +390,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "Points awarded automatically: 🥇 10 · 🥈 6 · 🥉 3 per weekly BotW/SotW."
                 ),
                 inline=False,
-            ).add_field(
+            )
+            .add_field(
                 name="👥 Members",
                 value=(
                     "**Ranks Due** — members whose time in the clan has earned a higher rank; select and promote.\n"
@@ -424,7 +401,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "Approving an application links the RSN and adds it to the WOM group."
                 ),
                 inline=False,
-            ).add_field(
+            )
+            .add_field(
                 name="💰 Clan Coffer",
                 value=(
                     "Members donate via a public **Donate** button (RSN, amount, proof screenshot); requests post to "
@@ -437,7 +415,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "`/post_coffer_donate_panel` and `/post_coffer_panel`."
                 ),
                 inline=False,
-            ).add_field(
+            )
+            .add_field(
                 name="⚙️ First-time setup",
                 value=(
                     "1. `/admin` → **Roles** — set Mod, Admin, Non-Member, Member roles\n"
@@ -456,8 +435,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
         await interaction.response.send_message(embeds=embeds, ephemeral=True)
 
 
-# ── Announcement flow ─────────────────────────────────────────────────────────
-
 async def _send_announce_prompt(interaction: discord.Interaction) -> None:
     async with interaction.client.db.execute(
         "SELECT announcements_channel_id FROM guild_config WHERE guild_id = ?",
@@ -467,8 +444,7 @@ async def _send_announce_prompt(interaction: discord.Interaction) -> None:
     default_id = row[0] if row else None
     ch = interaction.guild.get_channel(default_id) if default_id else None
     desc = (
-        f"Default channel: {ch.mention}" if ch
-        else "⚠️ No default channel set — configure one in `/admin` → Channels."
+        f"Default channel: {ch.mention}" if ch else "⚠️ No default channel set — configure one in `/admin` → Channels."
     )
     embed = discord.Embed(
         title="📣 Post Announcement",
@@ -481,7 +457,7 @@ async def _send_announce_prompt(interaction: discord.Interaction) -> None:
 class AnnouncementChannelView(discord.ui.View):
     def __init__(self, default_channel_id: int | None):
         super().__init__(timeout=180)
-        self.channel_id   = default_channel_id
+        self.channel_id = default_channel_id
         self.ping_role_id: int | None = None
         self.mention: str | None = None
 
@@ -489,7 +465,8 @@ class AnnouncementChannelView(discord.ui.View):
         cls=discord.ui.ChannelSelect,
         placeholder="Override channel (leave to use default)",
         channel_types=[discord.ChannelType.text],
-        min_values=0, max_values=1,
+        min_values=0,
+        max_values=1,
     )
     async def override_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
         if select.values:
@@ -498,7 +475,8 @@ class AnnouncementChannelView(discord.ui.View):
 
     @discord.ui.select(
         placeholder="Ping @everyone or @here (optional)",
-        min_values=0, max_values=1,
+        min_values=0,
+        max_values=1,
         options=[
             discord.SelectOption(label="@everyone — notify all members", value="everyone", emoji="📢"),
             discord.SelectOption(label="@here — notify online members", value="here", emoji="🔔"),
@@ -514,7 +492,8 @@ class AnnouncementChannelView(discord.ui.View):
     @discord.ui.select(
         cls=discord.ui.RoleSelect,
         placeholder="Or ping a specific role (optional)",
-        min_values=0, max_values=1,
+        min_values=0,
+        max_values=1,
         row=2,
     )
     async def ping_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
@@ -543,8 +522,8 @@ class AnnouncementChannelView(discord.ui.View):
 
 class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
     ann_title = discord.ui.TextInput(label="Title", max_length=100)
-    body      = discord.ui.TextInput(label="Body", style=discord.TextStyle.paragraph, max_length=2000)
-    image     = discord.ui.Label(
+    body = discord.ui.TextInput(label="Body", style=discord.TextStyle.paragraph, max_length=2000)
+    image = discord.ui.Label(
         text="Image (optional)",
         description="Attach an image to feature in the announcement",
         component=discord.ui.FileUpload(required=False, max_values=1),
@@ -552,7 +531,7 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
 
     def __init__(self, channel_id: int, ping_content: str | None = None):
         super().__init__()
-        self.channel_id   = channel_id
+        self.channel_id = channel_id
         self.ping_content = ping_content
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -571,7 +550,9 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
             files.append(discord.File(io.BytesIO(await attachment.read()), filename=image_filename))
 
         view = announcement_container(
-            self.ann_title.value.strip(), self.body.value.strip(), interaction.user,
+            self.ann_title.value.strip(),
+            self.body.value.strip(),
+            interaction.user,
             logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
             image_filename=image_filename,
         )
@@ -582,8 +563,6 @@ class AnnouncementModal(discord.ui.Modal, title="Post Announcement"):
         await channel.send(view=view, files=files or None)
         await interaction.followup.send(embed=success(f"Announcement posted to {channel.mention}."), ephemeral=True)
 
-
-# ── Cog ───────────────────────────────────────────────────────────────────────
 
 class Panel(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -637,7 +616,7 @@ class Panel(commands.Cog):
             try:
                 file = discord.File(str(LOGO_PATH), filename="clan_logo.png")
                 view = ClanManagementPanel(logo_url="attachment://clan_logo.png")
-                msg  = await channel.send(view=view, file=file)
+                msg = await channel.send(view=view, file=file)
             except discord.Forbidden:
                 msg = await channel.send(view=ClanManagementPanel())
         else:

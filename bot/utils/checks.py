@@ -21,6 +21,7 @@ async def check_is_mod(interaction: discord.Interaction) -> bool:
 
 def is_mod():
     """Passes for guild owner, administrators, and users with the configured mod or admin role."""
+
     async def predicate(interaction: discord.Interaction) -> bool:
         member = interaction.user
         if not isinstance(member, discord.Member):

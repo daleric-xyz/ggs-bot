@@ -1,7 +1,8 @@
 """Miscellaneous commands — /roll and other general-purpose utilities."""
-import re
-import random
+
 import logging
+import random
+import re
 
 import discord
 from discord import app_commands
@@ -9,9 +10,9 @@ from discord.ext import commands
 
 log = logging.getLogger("ggs-bot")
 
-_DICE_RE = re.compile(r'^(\d+)?[dD](\d+)([+-]\d+)?$')
+_DICE_RE = re.compile(r"^(\d+)?[dD](\d+)([+-]\d+)?$")
 
-MAX_DICE  = 100
+MAX_DICE = 100
 MAX_SIDES = 1_000_000
 
 
@@ -20,8 +21,8 @@ def _parse_dice(value: str) -> tuple[int, int, int] | None:
     m = _DICE_RE.match(value.strip())
     if not m:
         return None
-    count    = int(m.group(1)) if m.group(1) else 1
-    sides    = int(m.group(2))
+    count = int(m.group(1)) if m.group(1) else 1
+    sides = int(m.group(2))
     modifier = int(m.group(3)) if m.group(3) else 0
     return count, sides, modifier
 
@@ -55,8 +56,8 @@ class Misc(commands.Cog):
             rolls = [random.randint(1, sides) for _ in range(count)]
             total = sum(rolls) + modifier
 
-            mod_str      = (f" + {modifier}" if modifier > 0 else f" - {abs(modifier)}") if modifier else ""
-            notation     = f"{count}d{sides}" + (f"+{modifier}" if modifier > 0 else str(modifier) if modifier < 0 else "")
+            mod_str = (f" + {modifier}" if modifier > 0 else f" - {abs(modifier)}") if modifier else ""
+            notation = f"{count}d{sides}" + (f"+{modifier}" if modifier > 0 else str(modifier) if modifier < 0 else "")
             rolls_display = ", ".join(str(r) for r in rolls)
             if len(rolls_display) > 60:
                 rolls_display = rolls_display[:60] + "…"
@@ -77,18 +78,14 @@ class Misc(commands.Cog):
                 return
 
             if max_val < 2:
-                await interaction.response.send_message(
-                    "Maximum must be at least 2.", ephemeral=True
-                )
+                await interaction.response.send_message("Maximum must be at least 2.", ephemeral=True)
                 return
             if max_val > MAX_SIDES:
-                await interaction.response.send_message(
-                    f"Maximum is {MAX_SIDES:,}.", ephemeral=True
-                )
+                await interaction.response.send_message(f"Maximum is {MAX_SIDES:,}.", ephemeral=True)
                 return
 
             result = random.randint(1, max_val)
-            msg    = f"🎲 **{interaction.user.display_name}** rolled a **{result}** *(1–{max_val})*"
+            msg = f"🎲 **{interaction.user.display_name}** rolled a **{result}** *(1–{max_val})*"
 
         await interaction.response.send_message(msg)
 

@@ -1,9 +1,10 @@
 """Event management — Discord scheduled events, reminders, and the 30-day events board."""
+
 import csv
 import io
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
@@ -12,10 +13,9 @@ from discord.http import Route
 
 from bot.clan import LOGO_PATH
 from bot.utils.checks import is_mod
+from bot.utils.containers import EventsBoardView, event_announce_container, events_board_container, rich_event_container
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.rsn import get_link
-from bot.utils.containers import EventsBoardView, events_board_container, event_announce_container, rich_event_container
-
 
 log = logging.getLogger("ggs-bot")
 
@@ -26,7 +26,7 @@ _DT_FORMATS = ["%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"]
 def _parse_dt(value: str) -> datetime | None:
     for fmt in _DT_FORMATS:
         try:
-            return datetime.strptime(value.strip(), fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(value.strip(), fmt).replace(tzinfo=UTC)
         except ValueError:
             continue
     return None
@@ -58,7 +58,7 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
 
     async def on_submit(self, interaction: discord.Interaction):
         start = _parse_dt(self.start_input.value)
-        end   = _parse_dt(self.end_input.value)
+        end = _parse_dt(self.end_input.value)
 
         if not start or not end:
             await interaction.response.send_message(
@@ -66,14 +66,10 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
             )
             return
         if end <= start:
-            await interaction.response.send_message(
-                embed=error("End time must be after start time."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("End time must be after start time."), ephemeral=True)
             return
-        if start <= datetime.now(timezone.utc):
-            await interaction.response.send_message(
-                embed=error("Start time must be in the future."), ephemeral=True
-            )
+        if start <= datetime.now(UTC):
+            await interaction.response.send_message(embed=error("Start time must be in the future."), ephemeral=True)
             return
 
         db = interaction.client.db
@@ -101,8 +97,8 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
 
         await interaction.response.defer(ephemeral=True)
 
-        title    = self.title_input.value.strip()
-        desc     = self.description.value.strip()
+        title = self.title_input.value.strip()
+        desc = self.description.value.strip()
         location = self.location.value.strip() or "TBA"
 
         disc_event = await interaction.guild.create_scheduled_event(
@@ -126,8 +122,16 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
             event_id = cur.lastrowid
         await db.commit()
 
-        view = event_announce_container(title, desc or "", start, end, location or None, disc_event.url if disc_event else None, signup_event_id=event_id)
-        msg  = await channel.send(view=view)
+        view = event_announce_container(
+            title,
+            desc or "",
+            start,
+            end,
+            location or None,
+            disc_event.url if disc_event else None,
+            signup_event_id=event_id,
+        )
+        msg = await channel.send(view=view)
         await db.execute(
             "UPDATE events SET announcement_message_id = ? WHERE id = ?",
             (msg.id, event_id),
@@ -140,6 +144,7 @@ class EventCreateModal(discord.ui.Modal, title="Create Event"):
 
 class EventPingView(discord.ui.View):
     """Pre-step before RichEventModal — lets the mod optionally select a role to ping."""
+
     def __init__(self):
         super().__init__(timeout=180)
         self.ping_role_id: int | None = None
@@ -147,7 +152,8 @@ class EventPingView(discord.ui.View):
 
     @discord.ui.select(
         placeholder="Ping @everyone or @here (optional)",
-        min_values=0, max_values=1,
+        min_values=0,
+        max_values=1,
         options=[
             discord.SelectOption(label="@everyone — notify all members", value="everyone", emoji="📢"),
             discord.SelectOption(label="@here — notify online members", value="here", emoji="🔔"),
@@ -162,7 +168,8 @@ class EventPingView(discord.ui.View):
     @discord.ui.select(
         cls=discord.ui.RoleSelect,
         placeholder="Or ping a specific role (optional)",
-        min_values=0, max_values=1,
+        min_values=0,
+        max_values=1,
         row=1,
     )
     async def pick_role(self, interaction: discord.Interaction, select: discord.ui.RoleSelect):
@@ -186,6 +193,7 @@ class EventPingView(discord.ui.View):
 
 class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
     """Structured event post matching the multi-section competition announcement format."""
+
     title_input = discord.ui.TextInput(
         label="Title (emoji + name)",
         max_length=100,
@@ -221,26 +229,22 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
 
     async def on_submit(self, interaction: discord.Interaction):
         start = _parse_dt(self.start_input.value)
-        end   = _parse_dt(self.end_input.value)
+        end = _parse_dt(self.end_input.value)
         if not start or not end:
             await interaction.response.send_message(
                 embed=error("Invalid date format. Use DD/MM/YYYY HH:MM (UTC)."), ephemeral=True
             )
             return
         if end <= start:
-            await interaction.response.send_message(
-                embed=error("End time must be after start time."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("End time must be after start time."), ephemeral=True)
             return
-        if start <= datetime.now(timezone.utc):
-            await interaction.response.send_message(
-                embed=error("Start time must be in the future."), ephemeral=True
-            )
+        if start <= datetime.now(UTC):
+            await interaction.response.send_message(embed=error("Start time must be in the future."), ephemeral=True)
             return
 
-        title    = self.title_input.value.strip()
+        title = self.title_input.value.strip()
         overview = self.overview.value.strip()
-        details  = self.details.value.strip()
+        details = self.details.value.strip()
         ping_content = self.ping_content
 
         async def _finalize(inter: discord.Interaction, image_file: discord.File | None):
@@ -253,7 +257,9 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
 
             if not row or not row[0]:
                 await inter.followup.send(
-                    embed=error("No events channel is configured. Set one via **Admin → Events** before creating events."),
+                    embed=error(
+                        "No events channel is configured. Set one via **Admin → Events** before creating events."
+                    ),
                     ephemeral=True,
                 )
                 return
@@ -283,14 +289,18 @@ class RichEventModal(discord.ui.Modal, title="Create Competition Event"):
                     (guild_id, discord_event_id, title, description, event_type, start_time, end_time)
                 VALUES (?, ?, ?, ?, 'custom', ?, ?)
                 """,
-                (inter.guild_id, disc_event.id, title, overview,
-                 int(start.timestamp()), int(end.timestamp())),
+                (inter.guild_id, disc_event.id, title, overview, int(start.timestamp()), int(end.timestamp())),
             ) as cur:
                 event_id = cur.lastrowid
             await db.commit()
 
             view = rich_event_container(
-                title, overview, start, end, details, signup_event_id=event_id,
+                title,
+                overview,
+                start,
+                end,
+                details,
+                signup_event_id=event_id,
                 image_filename=image_file.filename if image_file else None,
                 logo_url="attachment://clan_logo.png" if LOGO_PATH.exists() else None,
             )
@@ -340,6 +350,7 @@ class _ImageUploadModal(discord.ui.Modal, title="Add Event Image"):
 
 class _EventImageChoiceView(discord.ui.View):
     """Lets the mod attach an image (or skip) before the event post is sent."""
+
     def __init__(self, finalize):
         super().__init__(timeout=300)
         self.finalize = finalize
@@ -355,8 +366,6 @@ class _EventImageChoiceView(discord.ui.View):
         await self.finalize(interaction, None)
         self.stop()
 
-
-# ── Event signup ──────────────────────────────────────────────────────────────
 
 class SignupModal(discord.ui.Modal, title="Event Sign Up"):
     rsn = discord.ui.TextInput(
@@ -376,10 +385,10 @@ class SignupModal(discord.ui.Modal, title="Event Sign Up"):
         self.event_id = event_id
 
     async def on_submit(self, interaction: discord.Interaction):
-        db   = interaction.client.db
+        db = interaction.client.db
         name = interaction.user.display_name
-        rsn  = self.rsn.value.strip()
-        pt   = self.playtime.value.strip()
+        rsn = self.rsn.value.strip()
+        pt = self.playtime.value.strip()
 
         async with db.execute(
             "SELECT id FROM event_signups WHERE event_id = ? AND user_id = ?",
@@ -402,13 +411,11 @@ class SignupModal(discord.ui.Modal, title="Event Sign Up"):
         await db.commit()
 
         await interaction.response.send_message(
-            embed=success(f"{'Signup updated' if is_update else 'You\'re signed up'}! RSN: **{rsn}**"),
+            embed=success(f"{'Signup updated' if is_update else "You're signed up"}! RSN: **{rsn}**"),
             ephemeral=True,
         )
 
-        async with db.execute(
-            "SELECT title FROM events WHERE id = ?", (self.event_id,)
-        ) as cur:
+        async with db.execute("SELECT title FROM events WHERE id = ?", (self.event_id,)) as cur:
             row = await cur.fetchone()
         event_title = row[0] if row else f"Event #{self.event_id}"
 
@@ -423,32 +430,35 @@ class SignupModal(discord.ui.Modal, title="Event Sign Up"):
             dm_embed.set_footer(text="Changed your mind? Use the button below to withdraw.")
             await interaction.user.send(embed=dm_embed, view=_SignupWithdrawView(self.event_id))
         except discord.Forbidden:
-            pass  # User has DMs disabled
+            pass
 
 
 class _SignupWithdrawView(discord.ui.View):
     """Attached to the DM confirmation — lets members withdraw their signup."""
+
     def __init__(self, event_id: int):
         super().__init__(timeout=None)
-        self.add_item(discord.ui.Button(
-            label="Withdraw Signup",
-            style=discord.ButtonStyle.danger,
-            emoji="❌",
-            custom_id=f"signup:withdraw:{event_id}",
-        ))
+        self.add_item(
+            discord.ui.Button(
+                label="Withdraw Signup",
+                style=discord.ButtonStyle.danger,
+                emoji="❌",
+                custom_id=f"signup:withdraw:{event_id}",
+            )
+        )
 
 
 class _SignupManageView(discord.ui.View):
     def __init__(self, event_id: int, rsn: str, playtime: str):
         super().__init__(timeout=120)
         self.event_id = event_id
-        self.rsn      = rsn
+        self.rsn = rsn
         self.playtime = playtime
 
     @discord.ui.button(label="Update", style=discord.ButtonStyle.primary, emoji="✏️")
     async def update(self, interaction: discord.Interaction, _: discord.ui.Button):
-        modal         = SignupModal(self.event_id)
-        modal.rsn.default      = self.rsn
+        modal = SignupModal(self.event_id)
+        modal.rsn.default = self.rsn
         modal.playtime.default = self.playtime
         await interaction.response.send_modal(modal)
 
@@ -465,9 +475,7 @@ class _SignupManageView(discord.ui.View):
 
 
 async def _signups_csv(db, guild_id: int, event_id: int) -> tuple[str, discord.File]:
-    async with db.execute(
-        "SELECT title FROM events WHERE id = ? AND guild_id = ?", (event_id, guild_id)
-    ) as cur:
+    async with db.execute("SELECT title FROM events WHERE id = ? AND guild_id = ?", (event_id, guild_id)) as cur:
         row = await cur.fetchone()
     event_title = row[0] if row else f"event_{event_id}"
 
@@ -490,7 +498,7 @@ async def _signups_csv(db, guild_id: int, event_id: int) -> tuple[str, discord.F
     buf.seek(0)
 
     safe_name = "".join(c if c.isalnum() or c in " _-" else "_" for c in event_title)
-    filename  = f"signups_{safe_name}.csv"
+    filename = f"signups_{safe_name}.csv"
     return event_title, discord.File(io.BytesIO(buf.getvalue().encode()), filename=filename)
 
 
@@ -508,10 +516,16 @@ class EventEditModal(discord.ui.Modal, title="Edit Event Time"):
 
     def __init__(self, event_row: tuple):
         super().__init__()
-        self.event_id, self.event_title, self.old_start_ts, self.old_end_ts, \
-            self.discord_event_id, self.announcement_message_id = event_row
-        old_start = datetime.fromtimestamp(self.old_start_ts, tz=timezone.utc)
-        old_end = datetime.fromtimestamp(self.old_end_ts, tz=timezone.utc)
+        (
+            self.event_id,
+            self.event_title,
+            self.old_start_ts,
+            self.old_end_ts,
+            self.discord_event_id,
+            self.announcement_message_id,
+        ) = event_row
+        old_start = datetime.fromtimestamp(self.old_start_ts, tz=UTC)
+        old_end = datetime.fromtimestamp(self.old_end_ts, tz=UTC)
         self.start_input.default = old_start.strftime("%d/%m/%Y %H:%M")
         self.end_input.default = old_end.strftime("%d/%m/%Y %H:%M")
 
@@ -525,9 +539,7 @@ class EventEditModal(discord.ui.Modal, title="Edit Event Time"):
             )
             return
         if new_end <= new_start:
-            await interaction.response.send_message(
-                embed=error("End time must be after start time."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("End time must be after start time."), ephemeral=True)
             return
 
         await interaction.response.defer(ephemeral=True)
@@ -559,13 +571,9 @@ class EventEditModal(discord.ui.Modal, title="Edit Event Time"):
                 if cfg and cfg[0]:
                     channel = interaction.guild.get_channel(cfg[0])
                     if channel:
-                        raw = await interaction.client.http.get_message(
-                            channel.id, self.announcement_message_id
-                        )
+                        raw = await interaction.client.http.get_message(channel.id, self.announcement_message_id)
                         raw_str = json.dumps(raw)
-                        raw_str = raw_str.replace(
-                            str(self.old_start_ts), str(new_start_ts)
-                        ).replace(
+                        raw_str = raw_str.replace(str(self.old_start_ts), str(new_start_ts)).replace(
                             str(self.old_end_ts), str(new_end_ts)
                         )
                         updated = json.loads(raw_str)
@@ -575,9 +583,7 @@ class EventEditModal(discord.ui.Modal, title="Edit Event Time"):
                             channel_id=channel.id,
                             message_id=self.announcement_message_id,
                         )
-                        await interaction.client.http.request(
-                            route, json={"components": updated["components"]}
-                        )
+                        await interaction.client.http.request(route, json={"components": updated["components"]})
             except discord.HTTPException:
                 pass
 
@@ -600,7 +606,7 @@ class EventEditSelect(discord.ui.View):
             discord.SelectOption(
                 label=e[1][:100],
                 value=str(e[0]),
-                description=datetime.fromtimestamp(e[2], tz=timezone.utc).strftime("%d/%m/%Y %H:%M UTC"),
+                description=datetime.fromtimestamp(e[2], tz=UTC).strftime("%d/%m/%Y %H:%M UTC"),
             )
             for e in events
         ]
@@ -669,7 +675,7 @@ class Events(commands.Cog):
             return
 
         title, discord_event_id, message_id, wom_id, end_time, channel_id = row
-        if end_time <= datetime.now(timezone.utc).timestamp():
+        if end_time <= datetime.now(UTC).timestamp():
             await interaction.response.send_message(
                 embed=error(f"**{title}** has already ended, so there's nothing to cancel."), ephemeral=True
             )
@@ -718,8 +724,7 @@ class Events(commands.Cog):
         ) as cur:
             rows = await cur.fetchall()
         return [
-            app_commands.Choice(name=title[:100], value=eid)
-            for eid, title in rows if current.lower() in title.lower()
+            app_commands.Choice(name=title[:100], value=eid) for eid, title in rows if current.lower() in title.lower()
         ][:25]
 
     @app_commands.command(name="event_edit", description="Edit an event's start/end time")
@@ -763,7 +768,7 @@ class Events(commands.Cog):
             return
 
         events = list(await guild.fetch_scheduled_events())
-        board  = events_board_container(events)
+        board = events_board_container(events)
 
         # Edit the existing board in place so frequent refreshes don't repost/ping —
         # only send a new message if the old one is gone.
@@ -790,9 +795,7 @@ class Events(commands.Cog):
         if self.board_refresh_loop.current_loop == 0:
             return  # skip the immediate first run on startup
         db = self.bot.db
-        async with db.execute(
-            "SELECT guild_id FROM guild_config WHERE events_board_channel_id IS NOT NULL"
-        ) as cur:
+        async with db.execute("SELECT guild_id FROM guild_config WHERE events_board_channel_id IS NOT NULL") as cur:
             rows = await cur.fetchall()
 
         for (guild_id,) in rows:
@@ -843,7 +846,7 @@ class Events(commands.Cog):
                 embed=embed, view=_SignupManageView(event_id, rsn, playtime), ephemeral=True
             )
         else:
-            modal             = SignupModal(event_id)
+            modal = SignupModal(event_id)
             modal.rsn.default = await get_link(db, interaction.guild_id, interaction.user.id)
             await interaction.response.send_modal(modal)
 
@@ -876,8 +879,6 @@ class Events(commands.Cog):
             colour=discord.Colour.red(),
         )
         await interaction.response.edit_message(embed=withdrawn_embed, view=None)
-
-    # ── Signup slash commands ─────────────────────────────────────────────────
 
     signups = app_commands.Group(name="signups", description="Manage event signups")
 
@@ -956,9 +957,7 @@ class Events(commands.Cog):
 
         await interaction.response.defer(ephemeral=True)
         event_title, csv_file = await _signups_csv(db, interaction.guild_id, event_id)
-        await interaction.followup.send(
-            content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True
-        )
+        await interaction.followup.send(content=f"Signups for **{event_title}**:", file=csv_file, ephemeral=True)
 
     @signups_export.autocomplete("event_id")
     async def _signups_export_autocomplete(self, interaction: discord.Interaction, current: str):

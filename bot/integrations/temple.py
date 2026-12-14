@@ -1,4 +1,5 @@
 """TempleOSRS API client."""
+
 import aiohttp
 
 BASE = "https://templeosrs.com/api"
@@ -41,10 +42,7 @@ class TempleClient:
             r.raise_for_status()
             data = await r.json()
             members = data.get("data", {}).get("memberList", {})
-            return [
-                {"username": name, "gained": info.get("Gained", 0)}
-                for name, info in members.items()
-            ]
+            return [{"username": name, "gained": info.get("Gained", 0)} for name, info in members.items()]
 
     async def get_group_boss_gained(self, boss: str, period: str = "week") -> list[dict]:
         """Return group KC gained for a boss over a period."""
@@ -54,7 +52,4 @@ class TempleClient:
             r.raise_for_status()
             data = await r.json()
             members = data.get("data", {}).get("memberList", {})
-            return [
-                {"username": name, "gained": info.get("Gained", 0)}
-                for name, info in members.items()
-            ]
+            return [{"username": name, "gained": info.get("Gained", 0)} for name, info in members.items()]

@@ -1,13 +1,17 @@
 """Member vote for next week's competition — opens Thursday, settled by the Sunday preview."""
+
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord.ext import commands, tasks
 
 from bot.cogs.competitions import (
-    _next_monday_midnight, _next_rotation_type, _pick_many, _resolve_item,
+    _next_monday_midnight,
+    _next_rotation_type,
+    _pick_many,
+    _resolve_item,
 )
 from bot.utils.comps import BOSSES, SKILLS
 from bot.utils.embeds import GOLD, error
@@ -15,8 +19,8 @@ from bot.utils.embeds import GOLD, error
 log = logging.getLogger("ggs-bot")
 
 OPTIONS_PER_TYPE = 3
-OPEN_FOR         = timedelta(hours=74)  # Thursday 18:00 → Sunday 20:00 UTC
-EMOJI            = {"botw": "🗡️", "sotw": "⚔️"}
+OPEN_FOR = timedelta(hours=74)  # Thursday 18:00 → Sunday 20:00 UTC
+EMOJI = {"botw": "🗡️", "sotw": "⚔️"}
 
 
 def _vote_window() -> tuple[datetime, datetime]:
@@ -25,11 +29,14 @@ def _vote_window() -> tuple[datetime, datetime]:
     return closes - OPEN_FOR, closes
 
 
-# ── Container ─────────────────────────────────────────────────────────────────
-
 def _ballot_view(
-    ballot_id: int, options: list[list[str]], tally: dict[int, int], closes_at: int,
-    *, closed: bool = False, winner: list[str] | None = None,
+    ballot_id: int,
+    options: list[list[str]],
+    tally: dict[int, int],
+    closes_at: int,
+    *,
+    closed: bool = False,
+    winner: list[str] | None = None,
 ) -> discord.ui.LayoutView:
     total = sum(tally.values())
 
@@ -37,7 +44,7 @@ def _ballot_view(
         out = []
         for i, (kind, name) in enumerate(options):
             if kind == comp_type:
-                n   = tally.get(i, 0)
+                n = tally.get(i, 0)
                 bar = "█" * round(n / total * 10) if total else ""
                 out.append(f"**{name}** — {n} vote{'s' if n != 1 else ''}" + (f"\n{bar}" if bar else ""))
         return "\n".join(out)
@@ -59,14 +66,20 @@ def _ballot_view(
     for comp_type, heading in (("botw", "Boss of the Week"), ("sotw", "Skill of the Week")):
         children.append(discord.ui.TextDisplay(f"### {EMOJI[comp_type]} {heading}\n{lines(comp_type)}"))
         if not closed:
-            children.append(discord.ui.ActionRow(*[
-                discord.ui.Button(
-                    label=name[:80], emoji=EMOJI[kind],
-                    style=discord.ButtonStyle.danger if kind == "botw" else discord.ButtonStyle.primary,
-                    custom_id=f"cvote:{ballot_id}:{i}",
+            children.append(
+                discord.ui.ActionRow(
+                    *[
+                        discord.ui.Button(
+                            label=name[:80],
+                            emoji=EMOJI[kind],
+                            style=discord.ButtonStyle.danger if kind == "botw" else discord.ButtonStyle.primary,
+                            custom_id=f"cvote:{ballot_id}:{i}",
+                        )
+                        for i, (kind, name) in enumerate(options)
+                        if kind == comp_type
+                    ]
                 )
-                for i, (kind, name) in enumerate(options) if kind == comp_type
-            ]))
+            )
     children += [
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(status),
@@ -76,8 +89,6 @@ def _ballot_view(
     view.add_item(discord.ui.Container(*children, accent_colour=GOLD))
     return view
 
-
-# ── Tallying ──────────────────────────────────────────────────────────────────
 
 async def _tally(db, ballot_id: int) -> dict[int, int]:
     async with db.execute(
@@ -93,8 +104,8 @@ async def ballot_winner(bot: commands.Bot, guild: discord.Guild) -> tuple[str, d
     Safe to call repeatedly — the result is stored, so the Monday scheduler gets the same
     answer as the Sunday preview. Returns None if there was no ballot or nobody voted.
     """
-    db  = bot.db
-    now = int(datetime.now(timezone.utc).timestamp())
+    db = bot.db
+    now = int(datetime.now(UTC).timestamp())
     async with db.execute(
         "SELECT id, channel_id, message_id, options, closes_at, is_closed, winner FROM comp_ballots "
         "WHERE guild_id = ? AND closes_at BETWEEN ? AND ? ORDER BY closes_at DESC LIMIT 1",
@@ -106,13 +117,13 @@ async def ballot_winner(bot: commands.Bot, guild: discord.Guild) -> tuple[str, d
 
     ballot_id, channel_id, message_id, options_json, closes_at, is_closed, winner_json = row
     options = json.loads(options_json)
-    tally   = await _tally(db, ballot_id)
-    winner  = json.loads(winner_json) if winner_json else None
+    tally = await _tally(db, ballot_id)
+    winner = json.loads(winner_json) if winner_json else None
 
     if not is_closed:
         if tally:
             # Ties go to the type that didn't run last week, then to ballot order (least recently used)
-            due    = await _next_rotation_type(db, guild.id)
+            due = await _next_rotation_type(db, guild.id)
             winner = options[min(tally, key=lambda i: (-tally[i], options[i][0] != due, i))]
         await db.execute(
             "UPDATE comp_ballots SET is_closed = 1, winner = ? WHERE id = ?",
@@ -134,8 +145,6 @@ async def ballot_winner(bot: commands.Bot, guild: discord.Guild) -> tuple[str, d
     return (*resolved, tally.get(options.index(winner), 0)) if resolved else None
 
 
-# ── Cog ───────────────────────────────────────────────────────────────────────
-
 class CompVote(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -148,14 +157,12 @@ class CompVote(commands.Cog):
     @tasks.loop(minutes=10)
     async def open_vote(self):
         opens, closes = _vote_window()
-        if not opens <= datetime.now(timezone.utc) < closes - timedelta(hours=1):
+        if not opens <= datetime.now(UTC) < closes - timedelta(hours=1):
             return
-        async with self.bot.db.execute(
-            "SELECT guild_id, polls_channel_id, events_channel_id FROM guild_config"
-        ) as cur:
+        async with self.bot.db.execute("SELECT guild_id, polls_channel_id, events_channel_id FROM guild_config") as cur:
             rows = await cur.fetchall()
         for guild_id, polls_ch, events_ch in rows:
-            guild   = self.bot.get_guild(guild_id)
+            guild = self.bot.get_guild(guild_id)
             channel = guild and (guild.get_channel(polls_ch or 0) or guild.get_channel(events_ch or 0))
             if channel:
                 try:
@@ -212,7 +219,7 @@ class CompVote(commands.Cog):
             (ballot_id, interaction.guild_id),
         ) as cur:
             row = await cur.fetchone()
-        if not row or row[2] or row[1] <= datetime.now(timezone.utc).timestamp():
+        if not row or row[2] or row[1] <= datetime.now(UTC).timestamp():
             await interaction.response.send_message(embed=error("This vote has closed."), ephemeral=True)
             return
 

@@ -1,6 +1,7 @@
 """Clan info panel — stats, ranks, and self-assignable roles."""
+
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
@@ -13,7 +14,6 @@ from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
-# ── Dynamic role select (ephemeral, per-user) ─────────────────────────────────
 
 class _RoleSelectView(discord.ui.View):
     def __init__(self, roles: list[dict], current_ids: set[int]):
@@ -21,14 +21,18 @@ class _RoleSelectView(discord.ui.View):
         self._all_ids = {r["role_id"] for r in roles}
         options = [
             discord.SelectOption(
-                label=f"{r['emoji']}  {r['name']}", value=str(r["role_id"]), description=r["description"],
+                label=f"{r['emoji']}  {r['name']}",
+                value=str(r["role_id"]),
+                description=r["description"],
                 default=r["role_id"] in current_ids,
             )
             for r in roles
         ]
         sel = discord.ui.Select(
             placeholder="Select all roles you want — unselecting removes them…",
-            min_values=0, max_values=len(options), options=options,
+            min_values=0,
+            max_values=len(options),
+            options=options,
         )
         sel.callback = self._on_submit
         self.add_item(sel)
@@ -55,14 +59,12 @@ class _RoleSelectView(discord.ui.View):
                 removed.append(role.name)
 
         parts = []
-        if added:   parts.append("✅ Added: " + ", ".join(f"**{r}**" for r in added))
-        if removed: parts.append("🗑️ Removed: " + ", ".join(f"**{r}**" for r in removed))
-        await interaction.response.send_message(
-            "\n".join(parts) if parts else "No changes made.", ephemeral=True
-        )
+        if added:
+            parts.append("✅ Added: " + ", ".join(f"**{r}**" for r in added))
+        if removed:
+            parts.append("🗑️ Removed: " + ", ".join(f"**{r}**" for r in removed))
+        await interaction.response.send_message("\n".join(parts) if parts else "No changes made.", ephemeral=True)
 
-
-# ── Persistent panel views ────────────────────────────────────────────────────
 
 def _action_btn(label, style, emoji, custom_id, cb):
     b = discord.ui.Button(label=label, style=style, emoji=emoji, custom_id=custom_id)
@@ -75,18 +77,20 @@ class RolePickerView(discord.ui.LayoutView):
 
     def __init__(self, key: str, title: str, intro: str, button: str, emoji: str, custom_id: str):
         super().__init__(timeout=None)
-        picker     = clan.ROLE_PICKERS.get(key, {})
+        picker = clan.ROLE_PICKERS.get(key, {})
         self.roles = picker.get("roles", [])
-        note       = picker.get("note")
-        lines      = "\n".join(
-            f"{r['emoji']} **{r['name']}** — {r.get('panel_text', r['description'])}" for r in self.roles
+        note = picker.get("note")
+        lines = "\n".join(f"{r['emoji']} **{r['name']}** — {r.get('panel_text', r['description'])}" for r in self.roles)
+        self.add_item(
+            discord.ui.Container(
+                discord.ui.TextDisplay(f"## {title}\n{intro}\n\n{lines}" + (f"\n\n-# {note}" if note else "")),
+                discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+                discord.ui.ActionRow(
+                    _action_btn(button, discord.ButtonStyle.primary, emoji, custom_id, self._on_click)
+                ),
+                accent_colour=GOLD,
+            )
         )
-        self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(f"## {title}\n{intro}\n\n{lines}" + (f"\n\n-# {note}" if note else "")),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.ActionRow(_action_btn(button, discord.ButtonStyle.primary, emoji, custom_id, self._on_click)),
-            accent_colour=GOLD,
-        ))
 
     async def _on_click(self, interaction: discord.Interaction):
         if not isinstance(interaction.user, discord.Member):
@@ -104,25 +108,29 @@ class RolePickerView(discord.ui.LayoutView):
 class InfoRolesView(RolePickerView):
     def __init__(self):
         super().__init__(
-            "general", "🎭 Clan Roles",
+            "general",
+            "🎭 Clan Roles",
             "Pick up roles to access special channels and get notified about events. "
             "Click the button below — your current roles will already be selected, "
             "so just adjust what you want and confirm.",
-            "Get Your Roles", "🎭", "static:info:get_roles",
+            "Get Your Roles",
+            "🎭",
+            "static:info:get_roles",
         )
 
 
 class InfoRaiderView(RolePickerView):
     def __init__(self):
         super().__init__(
-            "raider", "⚔️ Raider Roles",
+            "raider",
+            "⚔️ Raider Roles",
             "Gain access to raid-specific channels for learners and teachers. "
             "Click the button — your current roles will already be ticked.",
-            "Get Raider Roles", "⚔️", "static:info:get_raider_roles",
+            "Get Raider Roles",
+            "⚔️",
+            "static:info:get_raider_roles",
         )
 
-
-# ── Static content builders ───────────────────────────────────────────────────
 
 def _build_stats_view(
     member_count: int | None,
@@ -133,12 +141,17 @@ def _build_stats_view(
     if member_count is not None:
         lines = [f"**👥 Members:** {member_count}"]
         if wom_stats:
-            avg_level  = wom_stats.get("averageStats", {}).get("data", {}).get("skills", {}).get("overall", {}).get("level")
-            maxed_cb   = wom_stats.get("maxedCombatCount")
-            maxed_tot  = wom_stats.get("maxedTotalCount")
-            if avg_level:  lines.append(f"**📊 Avg Total Level:** {avg_level:,}")
-            if maxed_cb:   lines.append(f"**⚔️ Maxed Combat:** {maxed_cb}")
-            if maxed_tot:  lines.append(f"**🏆 Maxed Total:** {maxed_tot}")
+            avg_level = (
+                wom_stats.get("averageStats", {}).get("data", {}).get("skills", {}).get("overall", {}).get("level")
+            )
+            maxed_cb = wom_stats.get("maxedCombatCount")
+            maxed_tot = wom_stats.get("maxedTotalCount")
+            if avg_level:
+                lines.append(f"**📊 Avg Total Level:** {avg_level:,}")
+            if maxed_cb:
+                lines.append(f"**⚔️ Maxed Combat:** {maxed_cb}")
+            if maxed_tot:
+                lines.append(f"**🏆 Maxed Total:** {maxed_tot}")
         body = "\n".join(lines)
     else:
         body = "*Clan stats unavailable — WOM not configured or unreachable.*"
@@ -152,14 +165,16 @@ def _build_stats_view(
     if links:
         body += "\n\n" + " · ".join(links)
 
-    now  = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(f"## 🛡️ {clan.FULL_NAME}\n\n{body}"),
-        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
-        accent_colour=GOLD,
-    ))
+    view.add_item(
+        discord.ui.Container(
+            discord.ui.TextDisplay(f"## 🛡️ {clan.FULL_NAME}\n\n{body}"),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
+            accent_colour=GOLD,
+        )
+    )
     return view
 
 
@@ -193,8 +208,6 @@ def _build_ranks_view(apply_channel_id: int | None) -> discord.ui.LayoutView:
     return view
 
 
-# ── Rules builder ────────────────────────────────────────────────────────────
-
 def _build_rules_view() -> discord.ui.LayoutView:
     rules = "\n\n".join(f"**{i}. {r['title']}**\n{r['text']}" for i, r in enumerate(clan.RULES, 1))
     items = [discord.ui.TextDisplay(f"## 📜 Clan Rules\n\n{rules}")]
@@ -209,8 +222,6 @@ def _build_rules_view() -> discord.ui.LayoutView:
     return view
 
 
-# ── Cog ───────────────────────────────────────────────────────────────────────
-
 class InfoPanel(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -220,8 +231,6 @@ class InfoPanel(commands.Cog):
 
     def cog_unload(self):
         self.stats_refresh.cancel()
-
-    # ── Stats auto-refresh ────────────────────────────────────────────────────
 
     @tasks.loop(hours=2)
     async def stats_refresh(self):
@@ -250,9 +259,9 @@ class InfoPanel(commands.Cog):
         member_count, wom_stats, comp_title = None, None, None
         if self.bot.wom:
             try:
-                group        = await self.bot.wom.get_group()
+                group = await self.bot.wom.get_group()
                 member_count = group.get("memberCount")
-                wom_stats    = await self.bot.wom.get_group_statistics()
+                wom_stats = await self.bot.wom.get_group_statistics()
             except Exception as e:
                 log.warning("Info panel WOM fetch failed: %s", e)
 
@@ -260,7 +269,7 @@ class InfoPanel(commands.Cog):
         async with db.execute(
             f"SELECT title FROM events WHERE guild_id = ? AND event_type IN ({COMP_TYPES_SQL}) "
             "AND end_time > ? ORDER BY end_time ASC LIMIT 1",
-            (guild.id, int(datetime.now(timezone.utc).timestamp())),
+            (guild.id, int(datetime.now(UTC).timestamp())),
         ) as cur:
             row = await cur.fetchone()
         if row:
@@ -280,15 +289,13 @@ class InfoPanel(commands.Cog):
         msg = await channel.send(view=view)
         return msg.id
 
-    # ── Command ───────────────────────────────────────────────────────────────
-
     @app_commands.command(name="post_info_panel", description="Post the clan info panel to a channel")
     @app_commands.describe(channel="Channel to post in (defaults to previously configured channel)")
     @is_mod()
     async def post_info_panel(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None):
         await interaction.response.defer(ephemeral=True)
 
-        db    = self.bot.db
+        db = self.bot.db
         guild = interaction.guild
 
         async with db.execute(
@@ -298,7 +305,7 @@ class InfoPanel(commands.Cog):
             row = await cur.fetchone()
 
         stored_channel_id = row[0] if row else None
-        apply_id          = row[1] if row else None
+        apply_id = row[1] if row else None
 
         target = channel or (guild.get_channel(stored_channel_id) if stored_channel_id else None)
         if not target:
@@ -307,13 +314,10 @@ class InfoPanel(commands.Cog):
             )
             return
 
-        # 1 — Stats (fetched inside _refresh_stats)
         stats_msg_id = await self._refresh_stats(guild, target.id, None)
 
-        # 2 — Ranks
         ranks_msg = await target.send(view=_build_ranks_view(apply_id))
 
-        # 3 & 4 — General and raider role pickers (persistent), if any roles are set up
         picker_ids = []
         for picker in (InfoRolesView(), InfoRaiderView()):
             picker_ids.append((await target.send(view=picker)).id if picker.roles else None)
@@ -331,8 +335,7 @@ class InfoPanel(commands.Cog):
                 info_roles_message_id  = excluded.info_roles_message_id,
                 info_raider_message_id = excluded.info_raider_message_id
             """,
-            (guild.id, target.id, stats_msg_id,
-             ranks_msg.id, *picker_ids),
+            (guild.id, target.id, stats_msg_id, ranks_msg.id, *picker_ids),
         )
         await db.commit()
 
@@ -341,14 +344,13 @@ class InfoPanel(commands.Cog):
             ephemeral=True,
         )
 
-
     @app_commands.command(name="post_rules_panel", description="Post the clan rules to a channel")
     @app_commands.describe(channel="Channel to post in (defaults to previously configured channel)")
     @is_mod()
     async def post_rules_panel(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None):
         await interaction.response.defer(ephemeral=True)
 
-        db    = self.bot.db
+        db = self.bot.db
         guild = interaction.guild
 
         async with db.execute(
@@ -383,9 +385,7 @@ class InfoPanel(commands.Cog):
         )
         await db.commit()
 
-        await interaction.followup.send(
-            embed=success(f"Rules posted to {target.mention}."), ephemeral=True
-        )
+        await interaction.followup.send(embed=success(f"Rules posted to {target.mention}."), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

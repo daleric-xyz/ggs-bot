@@ -1,7 +1,8 @@
 """Group finder — button-driven groups with threads, minimum sizes, waitlists, and calendar events."""
+
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord.ext import commands, tasks
@@ -16,39 +17,41 @@ log = logging.getLogger("ggs-bot")
 
 # name: (emoji, default group size). Roles to notify come from lfg_notify in data/clan.json
 ACTIVITIES: dict[str, tuple[str, int]] = {
-    "Chambers of Xeric":         ("🦎", 5),
-    "Theatre of Blood":          ("🦇", 5),
-    "Theatre of Blood: Hard":    ("💀", 5),
-    "Tombs of Amascut":          ("🐍", 5),
-    "The Fractured Archive":     ("🪾", 5),
-    "Nex":                       ("🧊", 10),
-    "The Nightmare":             ("😴", 5),
-    "Corporeal Beast":           ("👻", 5),
-    "God Wars Dungeon":          ("⚔️", 4),
-    "The Royal Titans":          ("🔥", 2),
-    "Yama":                      ("😈", 2),
-    "The Hueycoatl":             ("🪶", 5),
-    "Wilderness bosses":         ("☠️", 5),
-    "Barbarian Assault":         ("🛡️", 5),
-    "Minigame":                  ("🎮", 5),
-    "Skilling":                  ("⛏️", 5),
-    "Something else":            ("🎯", 5),
+    "Chambers of Xeric": ("🦎", 5),
+    "Theatre of Blood": ("🦇", 5),
+    "Theatre of Blood: Hard": ("💀", 5),
+    "Tombs of Amascut": ("🐍", 5),
+    "The Fractured Archive": ("🪾", 5),
+    "Nex": ("🧊", 10),
+    "The Nightmare": ("😴", 5),
+    "Corporeal Beast": ("👻", 5),
+    "God Wars Dungeon": ("⚔️", 4),
+    "The Royal Titans": ("🔥", 2),
+    "Yama": ("😈", 2),
+    "The Hueycoatl": ("🪶", 5),
+    "Wilderness bosses": ("☠️", 5),
+    "Barbarian Assault": ("🛡️", 5),
+    "Minigame": ("🎮", 5),
+    "Skilling": ("⛏️", 5),
+    "Something else": ("🎯", 5),
 }
 
-MAX_HOSTED      = 3
-PING_COOLDOWN   = timedelta(hours=3)   # per role
-CALENDAR_NOTICE = timedelta(hours=2)   # only groups this far ahead go on the calendar
-DECIDE_BEFORE   = timedelta(minutes=15)
-MIN_FILL_TIME   = timedelta(minutes=30)
-RUN_TIME        = timedelta(hours=2)
-NO_PINGS        = discord.AllowedMentions.none()
+MAX_HOSTED = 3
+PING_COOLDOWN = timedelta(hours=3)  # per role
+CALENDAR_NOTICE = timedelta(hours=2)  # only groups this far ahead go on the calendar
+DECIDE_BEFORE = timedelta(minutes=15)
+MIN_FILL_TIME = timedelta(minutes=30)
+RUN_TIME = timedelta(hours=2)
+NO_PINGS = discord.AllowedMentions.none()
 
-_COLS = ("id, guild_id, channel_id, message_id, thread_id, host_id, activity, starts_at, deadline, size, min_size, "
-         "notes, roles, confirmed, warned, reminded, event_id, created_at")
+_COLS = (
+    "id, guild_id, channel_id, message_id, thread_id, host_id, activity, starts_at, deadline, size, min_size, "
+    "notes, roles, confirmed, warned, reminded, event_id, created_at"
+)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _deadline(starts: datetime, now: datetime) -> datetime:
@@ -56,13 +59,11 @@ def _deadline(starts: datetime, now: datetime) -> datetime:
     return max(starts - DECIDE_BEFORE, now + MIN_FILL_TIME)
 
 
-# ── Database helpers ──────────────────────────────────────────────────────────
-
 async def _get_group(db, group_id: int) -> dict | None:
     """An open group as a dict, or None if it has finished."""
     async with db.execute(f"SELECT {_COLS} FROM lfg_groups WHERE id = ? AND status = 'open'", (group_id,)) as cur:
         row = await cur.fetchone()
-    return dict(zip(_COLS.split(", "), row)) if row else None
+    return dict(zip(_COLS.split(", "), row, strict=True)) if row else None
 
 
 async def _member_ids(db, group_id: int) -> list[int]:
@@ -81,7 +82,7 @@ async def _name(db, guild: discord.Guild, user_id: int) -> str:
     rsn = await get_link(db, guild.id, user_id)
     if not rsn:
         member = guild.get_member(user_id)
-        rsn    = member.display_name if member else "Unknown"
+        rsn = member.display_name if member else "Unknown"
     return discord.utils.escape_markdown(rsn)
 
 
@@ -92,8 +93,6 @@ async def _config(db, guild_id: int) -> tuple[int | None, int | None, int | None
     ) as cur:
         return await cur.fetchone() or (None, None, None)
 
-
-# ── Containers ────────────────────────────────────────────────────────────────
 
 def _button(label: str, emoji: str, action: str, style=discord.ButtonStyle.secondary) -> discord.ui.Button:
     return discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=f"lfg:{action}")
@@ -107,29 +106,34 @@ def _panel_view(open_count: int, last: tuple[str, int] | None) -> discord.ui.Lay
     else:
         status = "No groups yet — be the first!"
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(
-            "## 🔍 Looking for Group\n"
-            "Want company for a raid, boss, or minigame? Create a group and others can join with one click. "
-            f"Each group gets its own thread for chatting.\n\n{status}"
-        ),
-        discord.ui.ActionRow(_button("Create Group", "➕", "create", discord.ButtonStyle.success)),
-        accent_colour=GOLD,
-    ))
+    view.add_item(
+        discord.ui.Container(
+            discord.ui.TextDisplay(
+                "## 🔍 Looking for Group\n"
+                "Want company for a raid, boss, or minigame? Create a group and others can join with one click. "
+                f"Each group gets its own thread for chatting.\n\n{status}"
+            ),
+            discord.ui.ActionRow(_button("Create Group", "➕", "create", discord.ButtonStyle.success)),
+            accent_colour=GOLD,
+        )
+    )
     return view
 
 
 def _card_view(g: dict, names: list[str]) -> discord.ui.LayoutView:
-    emoji      = ACTIVITIES.get(g["activity"], ("🎯",))[0]
-    group      = names[:g["size"]]
-    waitlist   = names[g["size"]:]
-    full       = len(group) >= g["size"]
-    short      = g["min_size"] - len(group)
-    shown      = [f"{n} (host)" if i == 0 else n for i, n in enumerate(group[:25])]
+    emoji = ACTIVITIES.get(g["activity"], ("🎯",))[0]
+    group = names[: g["size"]]
+    waitlist = names[g["size"] :]
+    full = len(group) >= g["size"]
+    short = g["min_size"] - len(group)
+    shown = [f"{n} (host)" if i == 0 else n for i, n in enumerate(group[:25])]
     if len(group) > 25:
         shown.append(f"+{len(group) - 25} more")
 
-    lines = [f"🕗 <t:{g['starts_at']}:F> · <t:{g['starts_at']}:R>", f"👥 **{len(group)}/{g['size']}** — {', '.join(shown)}"]
+    lines = [
+        f"🕗 <t:{g['starts_at']}:F> · <t:{g['starts_at']}:R>",
+        f"👥 **{len(group)}/{g['size']}** — {', '.join(shown)}",
+    ]
     if waitlist:
         lines.append(f"⏳ Waitlist: {', '.join(waitlist[:10])}")
     if short > 0:
@@ -145,12 +149,19 @@ def _card_view(g: dict, names: list[str]) -> discord.ui.LayoutView:
         children.append(discord.ui.TextDisplay(f"> {g['notes']}"))
     if roles := json.loads(g["roles"] or "[]"):
         children.append(discord.ui.TextDisplay("-# " + " ".join(f"<@&{r}>" for r in roles)))
-    children.append(discord.ui.ActionRow(
-        _button("Join Waitlist" if full else "Join", "⏳" if full else "✅", f"join:{g['id']}", discord.ButtonStyle.success),
-        _button("Leave", "🚪", f"leave:{g['id']}"),
-        _button("Edit", "✏️", f"edit:{g['id']}"),
-        _button("Close", "✖️", f"close:{g['id']}"),
-    ))
+    children.append(
+        discord.ui.ActionRow(
+            _button(
+                "Join Waitlist" if full else "Join",
+                "⏳" if full else "✅",
+                f"join:{g['id']}",
+                discord.ButtonStyle.success,
+            ),
+            _button("Leave", "🚪", f"leave:{g['id']}"),
+            _button("Edit", "✏️", f"edit:{g['id']}"),
+            _button("Close", "✖️", f"close:{g['id']}"),
+        )
+    )
     view = discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(*children, accent_colour=discord.Colour.green() if short <= 0 else GOLD))
     return view
@@ -165,48 +176,62 @@ def _thread_controls(group_id: int) -> discord.ui.View:
     return view
 
 
-# ── Create / edit forms ───────────────────────────────────────────────────────
-
 class CreateView(discord.ui.View):
     """Private setup step: activity, who to notify (raids only), and time zone, then the form."""
 
     def __init__(self, tz: str | None):
         super().__init__(timeout=600)
         self.activity: str | None = None
-        self.roles: list[int]     = []
-        self.tz                   = tz
+        self.roles: list[int] = []
+        self.tz = tz
         self._build()
 
     def _build(self) -> None:
         self.clear_items()
-        activity = discord.ui.Select(placeholder="What are you doing?", options=[
-            discord.SelectOption(label=name, value=name, emoji=emoji, default=name == self.activity)
-            for name, (emoji, _) in ACTIVITIES.items()
-        ])
+        activity = discord.ui.Select(
+            placeholder="What are you doing?",
+            options=[
+                discord.SelectOption(label=name, value=name, emoji=emoji, default=name == self.activity)
+                for name, (emoji, _) in ACTIVITIES.items()
+            ],
+        )
         activity.callback = self._on_activity
         self.add_item(activity)
 
         notify = LFG_NOTIFY.get(self.activity, [])
         if notify:
             sel = discord.ui.Select(
-                placeholder="Notify anyone? (optional)", min_values=0, max_values=len(notify),
+                placeholder="Notify anyone? (optional)",
+                min_values=0,
+                max_values=len(notify),
                 options=[
-                    discord.SelectOption(label=f"Notify {r['label']}", value=str(r["role_id"]), emoji="🔔",
-                                         default=r["role_id"] in self.roles)
+                    discord.SelectOption(
+                        label=f"Notify {r['label']}",
+                        value=str(r["role_id"]),
+                        emoji="🔔",
+                        default=r["role_id"] in self.roles,
+                    )
                     for r in notify
                 ],
             )
             sel.callback = self._on_notify
             self.add_item(sel)
 
-        zone = discord.ui.Select(placeholder="Your time zone (remembered for next time)", options=[
-            discord.SelectOption(label=label, value=name, emoji="🌍", default=name == self.tz) for label, name in TIMEZONES
-        ])
+        zone = discord.ui.Select(
+            placeholder="Your time zone (remembered for next time)",
+            options=[
+                discord.SelectOption(label=label, value=name, emoji="🌍", default=name == self.tz)
+                for label, name in TIMEZONES
+            ],
+        )
         zone.callback = self._on_zone
         self.add_item(zone)
 
         btn = discord.ui.Button(
-            label="Continue", emoji="➡️", style=discord.ButtonStyle.success, disabled=not (self.activity and self.tz),
+            label="Continue",
+            emoji="➡️",
+            style=discord.ButtonStyle.success,
+            disabled=not (self.activity and self.tz),
         )
         btn.callback = self._on_continue
         self.add_item(btn)
@@ -237,32 +262,40 @@ class CreateView(discord.ui.View):
 
 
 class GroupModal(discord.ui.Modal):
-    when     = discord.ui.TextInput(label="When? (your local time)", placeholder="now, in 30m, 20:00, tomorrow 8pm, sat 19:30", max_length=30)
-    size     = discord.ui.TextInput(label="Group size, including you", max_length=3)
-    min_size = discord.ui.TextInput(label="Minimum to go ahead, including you", placeholder="Cancelled automatically if fewer join", max_length=3)
-    notes    = discord.ui.TextInput(
-        label="Notes (optional)", placeholder="Learners welcome, 150 invo, world 420…",
-        style=discord.TextStyle.paragraph, required=False, max_length=200,
+    when = discord.ui.TextInput(
+        label="When? (your local time)", placeholder="now, in 30m, 20:00, tomorrow 8pm, sat 19:30", max_length=30
+    )
+    size = discord.ui.TextInput(label="Group size, including you", max_length=3)
+    min_size = discord.ui.TextInput(
+        label="Minimum to go ahead, including you", placeholder="Cancelled automatically if fewer join", max_length=3
+    )
+    notes = discord.ui.TextInput(
+        label="Notes (optional)",
+        placeholder="Learners welcome, 150 invo, world 420…",
+        style=discord.TextStyle.paragraph,
+        required=False,
+        max_length=200,
     )
 
     def __init__(self, activity: str, tz: str, roles: list[int] | None = None, group: dict | None = None):
         super().__init__(title=("Edit: " if group else "") + activity)
         self.activity, self.tz, self.roles, self.group = activity, tz, roles or [], group
-        self.size.default     = str(group["size"] if group else ACTIVITIES[activity][1])
+        self.size.default = str(group["size"] if group else ACTIVITIES[activity][1])
         self.min_size.default = str(group["min_size"] if group else 2)
         if group:
-            local = datetime.fromtimestamp(group["starts_at"], tz=timezone.utc)
+            local = datetime.fromtimestamp(group["starts_at"], tz=UTC)
             from zoneinfo import ZoneInfo
-            self.when.default  = local.astimezone(ZoneInfo(tz)).strftime("%d/%m/%Y %H:%M")
+
+            self.when.default = local.astimezone(ZoneInfo(tz)).strftime("%d/%m/%Y %H:%M")
             self.notes.default = group["notes"] or None
 
     async def on_submit(self, interaction: discord.Interaction):
-        now     = _now()
-        starts  = parse_when(self.when.value, self.tz, now)
+        now = _now()
+        starts = parse_when(self.when.value, self.tz, now)
         problem = None
         unchanged = self.group and self.when.value.strip() == self.when.default
         if unchanged:
-            starts = datetime.fromtimestamp(self.group["starts_at"], tz=timezone.utc)
+            starts = datetime.fromtimestamp(self.group["starts_at"], tz=UTC)
         if not starts:
             problem = "I couldn't read that time. Try `now`, `in 30m`, `20:00`, `tomorrow 8pm`, or `21/12 20:00`."
         elif starts < now - timedelta(minutes=1) and not unchanged:
@@ -281,14 +314,12 @@ class GroupModal(discord.ui.Modal):
 
         await interaction.response.defer(ephemeral=True)
         notes = " ".join(self.notes.value.split())
-        cog   = interaction.client.get_cog("LFG")
+        cog = interaction.client.get_cog("LFG")
         if self.group:
             await cog.edit_group(interaction, self.group["id"], starts, size, min_size, notes, unchanged)
         else:
             await cog.create_group(interaction, self.activity, starts, size, min_size, notes, self.roles)
 
-
-# ── Admin setup ───────────────────────────────────────────────────────────────
 
 class AdminLFGView(discord.ui.View):
     """Opened from /admin → Group Finder."""
@@ -297,8 +328,10 @@ class AdminLFGView(discord.ui.View):
         super().__init__(timeout=300)
 
     @discord.ui.select(
-        cls=discord.ui.ChannelSelect, placeholder="🔍 Group finder channel (posts the panel there)",
-        channel_types=[discord.ChannelType.text], row=0,
+        cls=discord.ui.ChannelSelect,
+        placeholder="🔍 Group finder channel (posts the panel there)",
+        channel_types=[discord.ChannelType.text],
+        row=0,
     )
     async def pick_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
         channel = interaction.guild.get_channel(select.values[0].id)
@@ -320,13 +353,20 @@ class AdminLFGView(discord.ui.View):
             log.warning("LFG setup failed in #%s: %s", channel, e)
             await interaction.followup.send(embed=error(f"Couldn't set up {channel.mention}: {e}"), ephemeral=True)
             return
-        await interaction.followup.send(embed=success(
-            f"Group finder posted in {channel.mention}. Typing there still works — use **Lock Typing** when you're ready."
-        ), ephemeral=True)
+        await interaction.followup.send(
+            embed=success(
+                f"Group finder posted in {channel.mention}. Typing there still works — use **Lock Typing** when you're ready."
+            ),
+            ephemeral=True,
+        )
 
     @discord.ui.select(
-        cls=discord.ui.ChannelSelect, placeholder="💬 Post a short note about new groups in… (optional)",
-        channel_types=[discord.ChannelType.text], min_values=0, max_values=1, row=1,
+        cls=discord.ui.ChannelSelect,
+        placeholder="💬 Post a short note about new groups in… (optional)",
+        channel_types=[discord.ChannelType.text],
+        min_values=0,
+        max_values=1,
+        row=1,
     )
     async def pick_note(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
         await interaction.response.defer(ephemeral=True)
@@ -338,8 +378,14 @@ class AdminLFGView(discord.ui.View):
             log.warning("LFG note channel setup failed in #%s: %s", channel, e)
             await interaction.followup.send(embed=error(str(e)), ephemeral=True)
             return
-        await _save_config(interaction.client.db, interaction.guild_id, lfg_note_channel_id=channel.id if channel else None)
-        msg = f"New groups will get a short note in {channel.mention}, without pinging anyone." if channel else "Notes turned off."
+        await _save_config(
+            interaction.client.db, interaction.guild_id, lfg_note_channel_id=channel.id if channel else None
+        )
+        msg = (
+            f"New groups will get a short note in {channel.mention}, without pinging anyone."
+            if channel
+            else "Notes turned off."
+        )
         await interaction.followup.send(embed=success(msg), ephemeral=True)
 
     @discord.ui.button(label="Lock Typing", emoji="🔒", style=discord.ButtonStyle.primary, row=2)
@@ -386,8 +432,14 @@ async def _save_config(db, guild_id: int, **values) -> None:
 
 
 _NEEDS = (
-    "view_channel", "send_messages", "read_message_history", "embed_links",
-    "create_public_threads", "send_messages_in_threads", "manage_threads", "manage_messages",
+    "view_channel",
+    "send_messages",
+    "read_message_history",
+    "embed_links",
+    "create_public_threads",
+    "send_messages_in_threads",
+    "manage_threads",
+    "manage_messages",
 )
 
 
@@ -400,12 +452,18 @@ async def _ensure_access(channel: discord.TextChannel, *, explicit: bool = False
 
     explicit=True also requires a channel-level allow for the bot, so locking @everyone can't silence it.
     """
-    me     = channel.guild.me
-    perms  = channel.permissions_for(me)
-    lacks  = [p for p in _NEEDS if not getattr(perms, p)]
+    me = channel.guild.me
+    perms = channel.permissions_for(me)
+    lacks = [p for p in _NEEDS if not getattr(perms, p)]
     if explicit:
-        own    = [o for t, o in channel.overwrites.items() if t == me or (t in me.roles and t != channel.guild.default_role)]
-        lacks += [p for p in ("send_messages", "create_public_threads") if p not in lacks and not any(getattr(o, p) for o in own)]
+        own = [
+            o for t, o in channel.overwrites.items() if t == me or (t in me.roles and t != channel.guild.default_role)
+        ]
+        lacks += [
+            p
+            for p in ("send_messages", "create_public_threads")
+            if p not in lacks and not any(getattr(o, p) for o in own)
+        ]
     if not lacks:
         return
     current = channel.overwrites_for(me)
@@ -413,7 +471,7 @@ async def _ensure_access(channel: discord.TextChannel, *, explicit: bool = False
     try:
         await channel.set_permissions(me, overwrite=current, reason="Group finder setup")
     except discord.Forbidden:
-        role  = channel.guild.self_role
+        role = channel.guild.self_role
         names = ", ".join(f"**{p.replace('_', ' ').title()}**" for p in lacks)
         raise _NoAccess(
             f"I'm missing permissions in {channel.mention}, and Discord won't let me add them myself.\n\n"
@@ -422,7 +480,7 @@ async def _ensure_access(channel: discord.TextChannel, *, explicit: bool = False
         ) from None
 
 
-_LOCK_PERMS  = ("send_messages", "create_public_threads", "create_private_threads")
+_LOCK_PERMS = ("send_messages", "create_public_threads", "create_private_threads")
 _SAVED_PERMS = (*_LOCK_PERMS, "send_messages_in_threads")
 
 
@@ -435,16 +493,19 @@ async def _lock(db, channel: discord.TextChannel) -> bool:
     await _ensure_access(channel, explicit=True)
 
     everyone = channel.guild.default_role
-    targets  = {everyone} | {
-        t for t, o in channel.overwrites.items()
-        if isinstance(t, discord.Role) and not t.managed and t not in channel.guild.me.roles
+    targets = {everyone} | {
+        t
+        for t, o in channel.overwrites.items()
+        if isinstance(t, discord.Role)
+        and not t.managed
+        and t not in channel.guild.me.roles
         and not t.permissions.manage_messages
         and any(getattr(o, p) for p in _LOCK_PERMS)
     }
     saved = {str(t.id): {p: getattr(channel.overwrites_for(t), p) for p in _SAVED_PERMS} for t in targets}
     await _save_config(db, channel.guild.id, lfg_lock_state=json.dumps({"channel": channel.id, "roles": saved}))
     original = {t: channel.overwrites_for(t) for t in targets}
-    done     = []
+    done = []
     for t in targets:
         o = channel.overwrites_for(t)
         if t != everyone and o.send_messages:
@@ -468,7 +529,7 @@ async def _unlock(db, channel: discord.TextChannel) -> bool:
         row = await cur.fetchone()
     if not row or not row[0]:
         return False
-    state   = json.loads(row[0])
+    state = json.loads(row[0])
     channel = channel.guild.get_channel(state["channel"]) or channel
     for role_id, perms in state["roles"].items():
         if role := channel.guild.get_role(int(role_id)):
@@ -479,8 +540,6 @@ async def _unlock(db, channel: discord.TextChannel) -> bool:
     return True
 
 
-# ── Cog ───────────────────────────────────────────────────────────────────────
-
 class LFG(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -488,8 +547,6 @@ class LFG(commands.Cog):
 
     def cog_unload(self):
         self.tick.cancel()
-
-    # ── Messages ──────────────────────────────────────────────────────────────
 
     async def refresh_panel(self, guild: discord.Guild, *, repost: bool = False) -> None:
         """Update the Create Group panel; repost=True moves it back to the bottom of the channel."""
@@ -520,9 +577,7 @@ class LFG(commands.Cog):
         msg = await channel.send(view=view)
         await _save_config(db, guild.id, lfg_panel_message_id=msg.id)
 
-    async def _thread_say(
-        self, guild: discord.Guild, g: dict, text: str, view: discord.ui.View | None = None
-    ) -> None:
+    async def _thread_say(self, guild: discord.Guild, g: dict, text: str, view: discord.ui.View | None = None) -> None:
         if not g["thread_id"]:
             return
         try:
@@ -539,13 +594,13 @@ class LFG(commands.Cog):
             return
         names = [await _name(self.bot.db, guild, uid) for uid in await _member_ids(self.bot.db, g["id"])]
         try:
-            await channel.get_partial_message(g["message_id"]).edit(view=_card_view(g, names), allowed_mentions=NO_PINGS)
+            await channel.get_partial_message(g["message_id"]).edit(
+                view=_card_view(g, names), allowed_mentions=NO_PINGS
+            )
         except discord.NotFound:
             await self._finish(guild, g, "closed", "The group post was deleted, so this group is closed.")
         except discord.HTTPException as e:
             log.warning("LFG card update failed (group %s): %s", g["id"], e)
-
-    # ── Calendar ──────────────────────────────────────────────────────────────
 
     async def _refresh_board(self, guild: discord.Guild) -> None:
         if events := self.bot.get_cog("Events"):
@@ -555,7 +610,7 @@ class LFG(commands.Cog):
                 log.warning("LFG: events board refresh failed: %s", e)
 
     async def _add_event(self, guild: discord.Guild, g: dict) -> None:
-        starts = datetime.fromtimestamp(g["starts_at"], tz=timezone.utc)
+        starts = datetime.fromtimestamp(g["starts_at"], tz=UTC)
         if g["event_id"] or starts - _now() < CALENDAR_NOTICE:
             return
         link = f"https://discord.com/channels/{guild.id}/{g['channel_id']}/{g['message_id']}"
@@ -563,8 +618,10 @@ class LFG(commands.Cog):
             event = await guild.create_scheduled_event(
                 name=f"{ACTIVITIES.get(g['activity'], ('🎯',))[0]} {g['activity']} — group",
                 description=(f"{g['notes']}\n\n" if g["notes"] else "") + f"Join here: {link}",
-                start_time=starts, end_time=starts + RUN_TIME,
-                entity_type=discord.EntityType.external, location="Looking for Group",
+                start_time=starts,
+                end_time=starts + RUN_TIME,
+                entity_type=discord.EntityType.external,
+                location="Looking for Group",
                 privacy_level=discord.PrivacyLevel.guild_only,
             )
         except discord.HTTPException as e:
@@ -589,11 +646,15 @@ class LFG(commands.Cog):
         await self.bot.db.commit()
         await self._refresh_board(guild)
 
-    # ── Lifecycle ─────────────────────────────────────────────────────────────
-
     async def create_group(
-        self, interaction: discord.Interaction, activity: str, starts: datetime,
-        size: int, min_size: int, notes: str, roles: list[int],
+        self,
+        interaction: discord.Interaction,
+        activity: str,
+        starts: datetime,
+        size: int,
+        min_size: int,
+        notes: str,
+        roles: list[int],
     ) -> None:
         db, guild, host, now = self.bot.db, interaction.guild, interaction.user, _now()
         ch_id, _, note_ch = await _config(db, guild.id)
@@ -602,7 +663,8 @@ class LFG(commands.Cog):
             await interaction.followup.send(embed=error("The group finder isn't set up yet."), ephemeral=True)
             return
         async with db.execute(
-            "SELECT COUNT(*) FROM lfg_groups WHERE guild_id = ? AND host_id = ? AND status = 'open'", (guild.id, host.id)
+            "SELECT COUNT(*) FROM lfg_groups WHERE guild_id = ? AND host_id = ? AND status = 'open'",
+            (guild.id, host.id),
         ) as cur:
             if (await cur.fetchone())[0] >= MAX_HOSTED:
                 await interaction.followup.send(
@@ -615,21 +677,31 @@ class LFG(commands.Cog):
             async with db.execute("SELECT last_at FROM lfg_pings WHERE role_id = ?", (role_id,)) as cur:
                 row = await cur.fetchone()
             recent = row and now.timestamp() - row[0] < PING_COOLDOWN.total_seconds()
-            role   = guild.get_role(role_id)
+            role = guild.get_role(role_id)
             if role:
                 (skipped if recent else ping).append(role)
 
         async with db.execute(
             "INSERT INTO lfg_groups (guild_id, channel_id, host_id, activity, starts_at, deadline, size, min_size, notes, roles) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (guild.id, channel.id, host.id, activity, int(starts.timestamp()), int(_deadline(starts, now).timestamp()),
-             size, min_size, notes, json.dumps([r.id for r in ping])),
+            (
+                guild.id,
+                channel.id,
+                host.id,
+                activity,
+                int(starts.timestamp()),
+                int(_deadline(starts, now).timestamp()),
+                size,
+                min_size,
+                notes,
+                json.dumps([r.id for r in ping]),
+            ),
         ) as cur:
             group_id = cur.lastrowid
         await db.execute("INSERT INTO lfg_members (group_id, user_id) VALUES (?, ?)", (group_id, host.id))
         await db.commit()
 
-        g         = await _get_group(db, group_id)
+        g = await _get_group(db, group_id)
         host_name = await _name(db, guild, host.id)
         try:
             msg = await channel.send(
@@ -658,7 +730,8 @@ class LFG(commands.Cog):
         except discord.HTTPException as e:
             log.warning("LFG thread creation failed (group %s): %s", group_id, e)
         await self._thread_say(
-            guild, g,
+            guild,
+            g,
             f"{host.mention} is hosting. Sort out worlds, gear, and roles here.\n"
             f"The group needs **{min_size}** people by <t:{g['deadline']}:t>, or it's cancelled automatically.",
             _thread_controls(group_id),
@@ -671,7 +744,8 @@ class LFG(commands.Cog):
             try:
                 await note.send(
                     f"🔍 **{host_name}** is looking for a group: **{activity}**, <t:{g['starts_at']}:R> → {msg.jump_url}",
-                    allowed_mentions=NO_PINGS, suppress_embeds=True,
+                    allowed_mentions=NO_PINGS,
+                    suppress_embeds=True,
                 )
             except discord.HTTPException as e:
                 log.warning("LFG note failed: %s", e)
@@ -684,16 +758,16 @@ class LFG(commands.Cog):
     async def _sync(self, guild: discord.Guild, group_id: int, before: list[int] | None = None) -> None:
         """After any change: confirm or un-confirm the group, promote from the waitlist, and redraw the card."""
         db = self.bot.db
-        g  = await _get_group(db, group_id)
+        g = await _get_group(db, group_id)
         if not g:
             return
-        ids     = await _member_ids(db, group_id)
-        going   = ids[:g["size"]]
-        enough  = len(going) >= g["min_size"]
+        ids = await _member_ids(db, group_id)
+        going = ids[: g["size"]]
+        enough = len(going) >= g["min_size"]
 
         if before is not None:
             for uid in going:
-                if uid in before[g["size"]:]:
+                if uid in before[g["size"] :]:
                     await self._thread_say(guild, g, f"🎉 <@{uid}>, a spot opened up — you're in!")
             if len(going) == g["size"] and len(before) < g["size"]:
                 await self._thread_say(guild, g, f"👥 The group is full! {' '.join(f'<@{u}>' for u in going)}")
@@ -701,7 +775,8 @@ class LFG(commands.Cog):
         if enough != bool(g["confirmed"]):
             # Conditional update so two simultaneous joins can't both confirm (and create two events)
             async with db.execute(
-                "UPDATE lfg_groups SET confirmed = ? WHERE id = ? AND confirmed = ?", (int(enough), group_id, g["confirmed"])
+                "UPDATE lfg_groups SET confirmed = ? WHERE id = ? AND confirmed = ?",
+                (int(enough), group_id, g["confirmed"]),
             ) as cur:
                 changed = cur.rowcount
             await db.commit()
@@ -711,21 +786,29 @@ class LFG(commands.Cog):
                 await self._add_event(guild, g)
             elif changed:
                 await self._thread_say(
-                    guild, g, f"⚠️ Now below the minimum — needs {g['min_size'] - len(going)} more by <t:{g['deadline']}:t>."
+                    guild,
+                    g,
+                    f"⚠️ Now below the minimum — needs {g['min_size'] - len(going)} more by <t:{g['deadline']}:t>.",
                 )
                 await self._remove_event(guild, g)
         await self._refresh_card(guild, g)
 
     async def edit_group(
-        self, interaction: discord.Interaction, group_id: int, starts: datetime,
-        size: int, min_size: int, notes: str, same_time: bool,
+        self,
+        interaction: discord.Interaction,
+        group_id: int,
+        starts: datetime,
+        size: int,
+        min_size: int,
+        notes: str,
+        same_time: bool,
     ) -> None:
         db, guild = self.bot.db, interaction.guild
         g = await _get_group(db, group_id)
         if not g:
             await interaction.followup.send(embed=error("That group has finished."), ephemeral=True)
             return
-        before   = await _member_ids(db, group_id)
+        before = await _member_ids(db, group_id)
         deadline = g["deadline"] if same_time else int(_deadline(starts, _now()).timestamp())
         await db.execute(
             "UPDATE lfg_groups SET starts_at = ?, deadline = ?, size = ?, min_size = ?, notes = ?, "
@@ -742,7 +825,7 @@ class LFG(commands.Cog):
         await self._remove_event(guild, g)
         was_confirmed = g["confirmed"]
         # A bigger group can pull people off the waitlist; compare against the old split
-        going_before = set(before[:g["size"]])
+        going_before = set(before[: g["size"]])
         for uid in before[:size]:
             if uid not in going_before:
                 await self._thread_say(guild, g, f"🎉 <@{uid}>, a spot opened up — you're in!")
@@ -781,8 +864,6 @@ class LFG(commands.Cog):
                 pass
         await self.refresh_panel(guild)
 
-    # ── Timers ────────────────────────────────────────────────────────────────
-
     @tasks.loop(minutes=1)
     async def tick(self):
         async with self.bot.db.execute("SELECT id, guild_id FROM lfg_groups WHERE status = 'open'") as cur:
@@ -800,14 +881,14 @@ class LFG(commands.Cog):
         await self.bot.wait_until_ready()
 
     async def _tick_group(self, guild: discord.Guild, group_id: int) -> None:
-        db  = self.bot.db
-        g   = await _get_group(db, group_id)
+        db = self.bot.db
+        g = await _get_group(db, group_id)
         if not g:
             return
-        now   = int(_now().timestamp())
-        ids   = await _member_ids(db, group_id)
-        going = ids[:g["size"]]
-        tags  = " ".join(f"<@{u}>" for u in going)
+        now = int(_now().timestamp())
+        ids = await _member_ids(db, group_id)
+        going = ids[: g["size"]]
+        tags = " ".join(f"<@{u}>" for u in going)
         short = g["min_size"] - len(going)
 
         if not g["message_id"]:
@@ -815,7 +896,9 @@ class LFG(commands.Cog):
                 await self._finish(guild, g, "closed", None)
         elif short > 0 and now >= g["deadline"]:
             await self._finish(
-                guild, g, "cancelled",
+                guild,
+                g,
+                "cancelled",
                 f"❌ Cancelled — only {len(going)} of the {g['min_size']} people needed signed up. {tags}\n"
                 "You can create it again for another time.",
             )
@@ -825,7 +908,9 @@ class LFG(commands.Cog):
             await db.execute("UPDATE lfg_groups SET warned = 1 WHERE id = ?", (group_id,))
             await db.commit()
             await self._thread_say(
-                guild, g, f"⏰ <@{g['host_id']}>, this needs {short} more by <t:{g['deadline']}:t> or it's cancelled. "
+                guild,
+                g,
+                f"⏰ <@{g['host_id']}>, this needs {short} more by <t:{g['deadline']}:t> or it's cancelled. "
                 "You can lower the minimum with **Edit**.",
             )
         elif short <= 0 and not g["reminded"] and g["starts_at"] - 600 <= now < g["starts_at"]:
@@ -833,8 +918,6 @@ class LFG(commands.Cog):
             await db.commit()
             if g["created_at"] < g["starts_at"] - 900:
                 await self._thread_say(guild, g, f"⏰ Starting <t:{g['starts_at']}:R>! {tags}")
-
-    # ── Buttons ───────────────────────────────────────────────────────────────
 
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction):
@@ -849,7 +932,8 @@ class LFG(commands.Cog):
         if action == "create":
             await interaction.response.send_message(
                 "**New group** — pick what you're doing, then continue to set the time and size.",
-                view=CreateView(await _timezone(db, user.id)), ephemeral=True,
+                view=CreateView(await _timezone(db, user.id)),
+                ephemeral=True,
             )
             return
 
@@ -863,7 +947,9 @@ class LFG(commands.Cog):
             await self._leave(interaction, g)
         elif action in ("edit", "close"):
             if user.id != g["host_id"] and not await check_is_mod(interaction):
-                await interaction.response.send_message(embed=error("Only the host or staff can do that."), ephemeral=True)
+                await interaction.response.send_message(
+                    embed=error("Only the host or staff can do that."), ephemeral=True
+                )
             elif action == "edit":
                 tz = await _timezone(db, user.id) or "UTC"
                 await interaction.response.send_modal(GroupModal(g["activity"], tz, group=g))
@@ -871,7 +957,9 @@ class LFG(commands.Cog):
                 # Reply first: _finish archives the thread, and the click may have come from inside it
                 await interaction.response.send_message(embed=success("Closing the group."), ephemeral=True)
                 tags = " ".join(f"<@{u}>" for u in await _member_ids(db, g["id"]) if u != user.id)
-                await self._finish(guild=interaction.guild, g=g, status="closed", message=f"✖️ Closed by {user.mention}. {tags}")
+                await self._finish(
+                    guild=interaction.guild, g=g, status="closed", message=f"✖️ Closed by {user.mention}. {tags}"
+                )
 
     async def _join(self, interaction: discord.Interaction, g: dict) -> None:
         db, user = self.bot.db, interaction.user
@@ -915,7 +1003,7 @@ class LFG(commands.Cog):
             await db.execute("UPDATE lfg_groups SET host_id = ? WHERE id = ?", (after[0], g["id"]))
             await db.commit()
             await self._thread_say(guild, g, f"🚪 {name} left. <@{after[0]}>, you're the host now.")
-        elif user.id in before[:g["size"]]:
+        elif user.id in before[: g["size"]]:
             await self._thread_say(guild, g, f"🚪 {name} left.")
         await interaction.followup.send(embed=success("You've left the group."), ephemeral=True)
         await self._sync(guild, g["id"], before)

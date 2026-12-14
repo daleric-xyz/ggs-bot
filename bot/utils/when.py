@@ -1,36 +1,37 @@
 """Parse the casual start times people type — 'now', 'in 30m', '20:00', 'tomorrow 8pm', 'sat 19:30', '21/12 20:00'."""
+
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 # (label, IANA name) — kept under Discord's 25-option limit
 TIMEZONES = [
-    ("UK / Ireland",                "Europe/London"),
-    ("Portugal",                    "Europe/Lisbon"),
+    ("UK / Ireland", "Europe/London"),
+    ("Portugal", "Europe/Lisbon"),
     ("Central Europe (NL, DE, FR)", "Europe/Amsterdam"),
-    ("Nordics (SE, NO, DK)",        "Europe/Stockholm"),
+    ("Nordics (SE, NO, DK)", "Europe/Stockholm"),
     ("Eastern Europe (FI, EE, GR)", "Europe/Helsinki"),
-    ("Turkey",                      "Europe/Istanbul"),
-    ("US / Canada Eastern",         "America/New_York"),
-    ("US / Canada Central",         "America/Chicago"),
-    ("US / Canada Mountain",        "America/Denver"),
-    ("Arizona",                     "America/Phoenix"),
-    ("US / Canada Pacific",         "America/Los_Angeles"),
-    ("Canada Atlantic",             "America/Halifax"),
-    ("Brazil",                      "America/Sao_Paulo"),
-    ("South Africa",                "Africa/Johannesburg"),
-    ("Gulf (UAE)",                  "Asia/Dubai"),
-    ("India",                       "Asia/Kolkata"),
-    ("Singapore / Philippines",     "Asia/Singapore"),
-    ("Japan / Korea",               "Asia/Tokyo"),
-    ("Australia West",              "Australia/Perth"),
-    ("Australia Brisbane",          "Australia/Brisbane"),
+    ("Turkey", "Europe/Istanbul"),
+    ("US / Canada Eastern", "America/New_York"),
+    ("US / Canada Central", "America/Chicago"),
+    ("US / Canada Mountain", "America/Denver"),
+    ("Arizona", "America/Phoenix"),
+    ("US / Canada Pacific", "America/Los_Angeles"),
+    ("Canada Atlantic", "America/Halifax"),
+    ("Brazil", "America/Sao_Paulo"),
+    ("South Africa", "Africa/Johannesburg"),
+    ("Gulf (UAE)", "Asia/Dubai"),
+    ("India", "Asia/Kolkata"),
+    ("Singapore / Philippines", "Asia/Singapore"),
+    ("Japan / Korea", "Asia/Tokyo"),
+    ("Australia West", "Australia/Perth"),
+    ("Australia Brisbane", "Australia/Brisbane"),
     ("Australia Sydney / Melbourne", "Australia/Sydney"),
-    ("New Zealand",                 "Pacific/Auckland"),
-    ("UTC / game time",             "UTC"),
+    ("New Zealand", "Pacific/Auckland"),
+    ("UTC / game time", "UTC"),
 ]
 
-_DAYS  = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 _DELTA = re.compile(r"(?:in\s+)?(?:(\d{1,3})\s*h(?:ours?|rs?)?)?\s*(?:(\d{1,4})\s*m(?:in(?:ute)?s?)?)?")
 _CLOCK = re.compile(r"(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?")
 
@@ -49,8 +50,8 @@ def _clock(text: str) -> tuple[int, int] | None:
 
 def parse_when(text: str, tz: str, now: datetime | None = None) -> datetime | None:
     """Return an aware UTC datetime, or None if the text isn't understood."""
-    now   = now or datetime.now(timezone.utc)
-    text  = re.sub(r"\s+", " ", text.lower()).strip()
+    now = now or datetime.now(UTC)
+    text = re.sub(r"\s+", " ", text.lower()).strip()
     if text in ("now", "asap", "right now"):
         return now
     delta = _DELTA.fullmatch(text)
@@ -81,12 +82,12 @@ def parse_when(text: str, tz: str, now: datetime | None = None) -> datetime | No
         return None
 
     def build(d):
-        return datetime(d.year, d.month, d.day, *clock, tzinfo=ZoneInfo(tz)).astimezone(timezone.utc)
+        return datetime(d.year, d.month, d.day, *clock, tzinfo=ZoneInfo(tz)).astimezone(UTC)
 
     when = build(day)
     if when <= now:
         if not explicit:
-            when = build(day + timedelta(days=1))       # "20:00" after 8pm means tomorrow
+            when = build(day + timedelta(days=1))  # "20:00" after 8pm means tomorrow
         elif head[:3] in _DAYS and head.isalpha():
-            when = build(day + timedelta(days=7))       # "sat 10:00" on Saturday afternoon
+            when = build(day + timedelta(days=7))  # "sat 10:00" on Saturday afternoon
     return when

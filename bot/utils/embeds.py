@@ -1,25 +1,25 @@
 """OSRS-themed embed builders used across all cogs."""
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 
 import discord
 
 from bot.clan import NAME
 from bot.utils.comps import COMP_TYPES
 
-# Palette
-GOLD   = 0xC5A028
-DARK   = 0x2C1810
-GREEN  = 0x3C6E3C
-RED    = 0x8B0000
-BLUE   = 0x3A5F7A
-GREY   = 0x708090
+GOLD = 0xC5A028
+DARK = 0x2C1810
+GREEN = 0x3C6E3C
+RED = 0x8B0000
+BLUE = 0x3A5F7A
+GREY = 0x708090
 
 FOOTER_TEXT = f"{NAME} Clan Bot"
 FOOTER_ICON = "https://oldschool.runescape.wiki/w/Special:FilePath/Clan_icon.png"
 
 
 def _base(colour: int) -> discord.Embed:
-    embed = discord.Embed(colour=colour, timestamp=datetime.now(timezone.utc))
+    embed = discord.Embed(colour=colour, timestamp=datetime.now(UTC))
     embed.set_footer(text=FOOTER_TEXT, icon_url=FOOTER_ICON)
     return embed
 
@@ -37,8 +37,8 @@ def event_announce(
     embed.title = f"📅 {title}"
     embed.description = description
     embed.add_field(name="Starts", value=discord.utils.format_dt(start, "F"), inline=True)
-    embed.add_field(name="Ends",   value=discord.utils.format_dt(end,   "F"), inline=True)
-    embed.add_field(name="Type",   value=event_type.replace("_", " ").title(),  inline=True)
+    embed.add_field(name="Ends", value=discord.utils.format_dt(end, "F"), inline=True)
+    embed.add_field(name="Type", value=event_type.replace("_", " ").title(), inline=True)
     if thumbnail:
         embed.set_thumbnail(url=thumbnail)
     return embed
@@ -54,7 +54,7 @@ def competition_announce(
     colour: int = GOLD,
 ) -> discord.Embed:
     label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-    icon  = "🗡️" if comp_type == "botw" else "⚔️"
+    icon = "🗡️" if comp_type == "botw" else "⚔️"
     embed = _base(colour)
     embed.title = f"{icon} {label}: {item_name}"
     embed.description = (
@@ -63,7 +63,7 @@ def competition_announce(
         f"by the end of the week."
     )
     embed.add_field(name="Starts", value=discord.utils.format_dt(start, "F"), inline=True)
-    embed.add_field(name="Ends",   value=discord.utils.format_dt(end,   "F"), inline=True)
+    embed.add_field(name="Ends", value=discord.utils.format_dt(end, "F"), inline=True)
     if wom_url:
         embed.add_field(name="Track on WOM", value=f"[View leaderboard]({wom_url})", inline=False)
     if thumbnail:

@@ -1,6 +1,8 @@
 """Background upkeep — nightly database backups."""
+
 import logging
-from datetime import time as dt_time, timezone
+from datetime import UTC
+from datetime import time as dt_time
 
 from discord.ext import commands, tasks
 
@@ -17,7 +19,7 @@ class Maintenance(commands.Cog):
     def cog_unload(self):
         self.nightly_backup.cancel()
 
-    @tasks.loop(time=dt_time(4, 0, tzinfo=timezone.utc))
+    @tasks.loop(time=dt_time(4, 0, tzinfo=UTC))
     async def nightly_backup(self):
         try:
             path = await create_backup(self.bot.config.database_path)

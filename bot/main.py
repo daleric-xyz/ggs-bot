@@ -4,9 +4,9 @@ import discord
 from discord.ext import commands
 
 from bot.config import load_config
-from bot.database import init_db, connect
-from bot.integrations.wom import WOMClient
+from bot.database import connect, init_db
 from bot.integrations.temple import TempleClient
+from bot.integrations.wom import WOMClient
 
 logging.basicConfig(
     level=logging.INFO,
@@ -58,7 +58,7 @@ class GGSBot(commands.Bot):
         # .env wins; otherwise use the group IDs set in /admin → Integrations
         async with self.db.execute("SELECT MAX(wom_group_id), MAX(temple_group_id) FROM guild_config") as cur:
             wom_id, temple_id = await cur.fetchone()
-        wom_id    = self.config.wom_group_id or wom_id
+        wom_id = self.config.wom_group_id or wom_id
         temple_id = self.config.temple_group_id or temple_id
         if wom_id:
             self.wom = WOMClient(wom_id, self.config.wom_verification_code)
@@ -96,10 +96,9 @@ class GGSBot(commands.Bot):
             )
         )
 
-    async def on_app_command_error(
-        self, interaction: discord.Interaction, error: discord.app_commands.AppCommandError
-    ):
+    async def on_app_command_error(self, interaction: discord.Interaction, error: discord.app_commands.AppCommandError):
         from bot.utils.embeds import error as err_embed
+
         if isinstance(error, discord.app_commands.MissingPermissions):
             msg = "You need to be a Clan Mod or Admin to use this."
         elif isinstance(error, discord.app_commands.CheckFailure):

@@ -1,6 +1,6 @@
-import aiosqlite
 from pathlib import Path
 
+import aiosqlite
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS guild_config (
@@ -301,7 +301,7 @@ async def init_db(db_path: str) -> None:
             try:
                 await db.execute(migration)
             except Exception:
-                pass  # column already exists
+                pass
         await db.commit()
 
 

@@ -1,8 +1,9 @@
 """Consistent SQLite snapshots, safe to take while the bot is writing."""
+
 import asyncio
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 KEEP = 14
@@ -11,8 +12,8 @@ KEEP = 14
 def _snapshot(db_path: str) -> Path:
     folder = Path(db_path).parent / "backups"
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"ggs-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.db"
-    tmp  = dest.with_suffix(".tmp")
+    dest = folder / f"ggs-{datetime.now(UTC):%Y%m%d-%H%M%S}.db"
+    tmp = dest.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
 
     with closing(sqlite3.connect(db_path, timeout=30)) as src, closing(sqlite3.connect(tmp)) as dst:

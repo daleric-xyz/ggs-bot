@@ -4,30 +4,29 @@ Used for posted messages (BotW/SotW, events). Interactive panels stay as embeds.
 Pass the returned LayoutView directly to channel.send(view=...) — discord.py sets
 the components_v2 flag automatically.
 """
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 
 import discord
 
-from bot.utils.wiki import sprite
-from bot.utils.comps import COMP_TYPES, goal, unit as comp_unit
-from bot.utils.embeds import GOLD
 from bot.utils.coffer import format_gp
-
+from bot.utils.comps import COMP_TYPES, goal
+from bot.utils.comps import unit as comp_unit
+from bot.utils.embeds import GOLD
+from bot.utils.wiki import sprite
 
 PANEL_ICONS = {
-    "header":       "Clan_vexillum.png",
-    "events":       "Papyrus.png",
+    "header": "Clan_vexillum.png",
+    "events": "Papyrus.png",
     "competitions": "Rune_2h_sword.png",
-    "polls":        "Poll_booth.png",
-    "announce":     "Bullhorn.png",
+    "polls": "Poll_booth.png",
+    "announce": "Bullhorn.png",
 }
 
 
 def _links_text(pairs: list[tuple[str, str]]) -> str:
     return "  |  ".join(f"[{label}]({url})" for label, url in pairs if url)
 
-
-# ── Competition announcement ───────────────────────────────────────────────────
 
 def competition_container(
     comp_type: str,
@@ -38,11 +37,11 @@ def competition_container(
     wom_group_url: str | None = None,
     temple_url: str | None = None,
 ) -> discord.ui.LayoutView:
-    icon    = COMP_TYPES[comp_type].icon
-    label   = COMP_TYPES[comp_type].label
-    noun    = COMP_TYPES[comp_type].noun
-    colour  = item.get("colour", GOLD)
-    now     = datetime.now(timezone.utc)
+    icon = COMP_TYPES[comp_type].icon
+    label = COMP_TYPES[comp_type].label
+    noun = COMP_TYPES[comp_type].noun
+    colour = item.get("colour", GOLD)
+    now = datetime.now(UTC)
     heading = f"## {icon} {label} {'has started!' if start <= now else 'is coming up!'}\n### This week's {noun} is **{item['name']}**"
 
     view = discord.ui.LayoutView(timeout=None)
@@ -52,7 +51,9 @@ def competition_container(
         discord.ui.Section(
             discord.ui.TextDisplay(heading),
             accessory=discord.ui.Thumbnail(media=thumb),
-        ) if thumb else discord.ui.TextDisplay(heading)
+        )
+        if thumb
+        else discord.ui.TextDisplay(heading)
     )
 
     children: list = [
@@ -71,25 +72,32 @@ def competition_container(
         ),
     ]
 
-    links = _links_text([
-        ("Competition Leaderboard", wom_comp_url),
-        ("WOM Group", wom_group_url),
-        ("TempleOSRS", temple_url),
-    ])
+    links = _links_text(
+        [
+            ("Competition Leaderboard", wom_comp_url),
+            ("WOM Group", wom_group_url),
+            ("TempleOSRS", temple_url),
+        ]
+    )
     if links:
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay(links),
         ]
-    children.append(discord.ui.ActionRow(discord.ui.Button(
-        label="Standings", style=discord.ButtonStyle.secondary, emoji="📊", custom_id="member:standings",
-    )))
+    children.append(
+        discord.ui.ActionRow(
+            discord.ui.Button(
+                label="Standings",
+                style=discord.ButtonStyle.secondary,
+                emoji="📊",
+                custom_id="member:standings",
+            )
+        )
+    )
 
     view.add_item(discord.ui.Container(*children, accent_colour=colour))
     return view
 
-
-# ── Competition results ────────────────────────────────────────────────────────
 
 def results_container(
     comp_type: str,
@@ -99,8 +107,8 @@ def results_container(
     wom_group_url: str | None = None,
     temple_url: str | None = None,
 ) -> discord.ui.LayoutView:
-    label  = COMP_TYPES[comp_type].label
-    unit   = comp_unit(comp_type, item)
+    label = COMP_TYPES[comp_type].label
+    unit = comp_unit(comp_type, item)
     colour = item.get("colour", GOLD)
 
     medals = ["🥇", "🥈", "🥉"]
@@ -116,10 +124,7 @@ def results_container(
 
     thumb = sprite(item["wiki_image"]) if item.get("wiki_image") else None
     header_text = discord.ui.TextDisplay(f"## 🏆 {label} Results\n### {item['name']}")
-    header = (
-        discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=thumb))
-        if thumb else header_text
-    )
+    header = discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=thumb)) if thumb else header_text
 
     children: list = [
         header,
@@ -127,11 +132,13 @@ def results_container(
         discord.ui.TextDisplay(board),
     ]
 
-    links = _links_text([
-        ("Full Leaderboard", wom_comp_url),
-        ("WOM Group", wom_group_url),
-        ("TempleOSRS", temple_url),
-    ])
+    links = _links_text(
+        [
+            ("Full Leaderboard", wom_comp_url),
+            ("WOM Group", wom_group_url),
+            ("TempleOSRS", temple_url),
+        ]
+    )
     if links:
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
@@ -143,8 +150,6 @@ def results_container(
     return view
 
 
-# ── Events board (30-day schedule) ────────────────────────────────────────────
-
 def announcement_container(
     title: str,
     body: str,
@@ -153,10 +158,7 @@ def announcement_container(
     image_filename: str | None = None,
 ) -> discord.ui.LayoutView:
     heading = discord.ui.TextDisplay(f"## 📣 {title}")
-    header = (
-        discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url))
-        if logo_url else heading
-    )
+    header = discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url)) if logo_url else heading
     children: list[discord.ui.Item] = [
         header,
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
@@ -172,8 +174,7 @@ def announcement_container(
     children += [
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(
-            f"-# Posted by {author.display_name} • "
-            f"{discord.utils.format_dt(discord.utils.utcnow(), 'F')}"
+            f"-# Posted by {author.display_name} • {discord.utils.format_dt(discord.utils.utcnow(), 'F')}"
         ),
     ]
 
@@ -190,7 +191,7 @@ class EventsBoardView(discord.ui.LayoutView):
         from datetime import timedelta
 
         events = events or []
-        now    = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cutoff = now + timedelta(days=30)
 
         live = sorted(
@@ -199,16 +200,16 @@ class EventsBoardView(discord.ui.LayoutView):
         )
         upcoming = sorted(
             [
-                e for e in events
-                if e.status == discord.EventStatus.scheduled
-                and e.start_time and e.start_time <= cutoff
+                e
+                for e in events
+                if e.status == discord.EventStatus.scheduled and e.start_time and e.start_time <= cutoff
             ],
             key=lambda e: e.start_time,
         )
 
         # Discord allows 40 components per message and each event uses two
         live, more = live[:4], max(0, len(upcoming) - 10)
-        upcoming   = upcoming[:10]
+        upcoming = upcoming[:10]
 
         children: list = [
             discord.ui.TextDisplay("## 📅 Clan Events"),
@@ -219,8 +220,7 @@ class EventsBoardView(discord.ui.LayoutView):
             children.append(discord.ui.TextDisplay("### 🔴 Live Now"))
             for i, event in enumerate(live):
                 end_part = (
-                    f"Ends {discord.utils.format_dt(event.end_time, 'R')}"
-                    if event.end_time else "No end time set"
+                    f"Ends {discord.utils.format_dt(event.end_time, 'R')}" if event.end_time else "No end time set"
                 )
                 children.append(discord.ui.TextDisplay(f"**{event.name}**\n{end_part}"))
                 if i < len(live) - 1:
@@ -229,11 +229,16 @@ class EventsBoardView(discord.ui.LayoutView):
 
         children.append(discord.ui.TextDisplay("### 📅 Upcoming — Next 30 Days"))
         if not upcoming:
-            children.append(discord.ui.TextDisplay(
-                (f"_Nothing else scheduled in the next 30 days._\n" if live else
-                 f"_No events scheduled in the next 30 days._\n")
-                + "Mods can create events from the control panel."
-            ))
+            children.append(
+                discord.ui.TextDisplay(
+                    (
+                        "_Nothing else scheduled in the next 30 days._\n"
+                        if live
+                        else "_No events scheduled in the next 30 days._\n"
+                    )
+                    + "Mods can create events from the control panel."
+                )
+            )
         else:
             for i, event in enumerate(upcoming):
                 line = (
@@ -245,8 +250,10 @@ class EventsBoardView(discord.ui.LayoutView):
                 if i < len(upcoming) - 1:
                     children.append(discord.ui.Separator(spacing=discord.SeparatorSpacing.small))
 
-        help_btn          = discord.ui.Button(
-            label="Help", style=discord.ButtonStyle.secondary, emoji="❓",
+        help_btn = discord.ui.Button(
+            label="Help",
+            style=discord.ButtonStyle.secondary,
+            emoji="❓",
             custom_id="static:events:board_help",
         )
         help_btn.callback = self._on_help
@@ -314,8 +321,6 @@ def events_board_container(events: list[discord.ScheduledEvent]) -> discord.ui.L
     return EventsBoardView(events)
 
 
-# ── Structured competition / custom event announcement ─────────────────────────
-
 def rich_event_container(
     title: str,
     overview: str,
@@ -337,10 +342,7 @@ def rich_event_container(
     view = discord.ui.LayoutView(timeout=None)
 
     heading = discord.ui.TextDisplay(f"## {title}")
-    header = (
-        discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url))
-        if logo_url else heading
-    )
+    header = discord.ui.Section(heading, accessory=discord.ui.Thumbnail(media=logo_url)) if logo_url else heading
 
     children: list[discord.ui.Item] = [
         header,
@@ -367,7 +369,9 @@ def rich_event_container(
 
     if signup_event_id is not None:
         btn = discord.ui.Button(
-            label="Sign Up", style=discord.ButtonStyle.success, emoji="✋",
+            label="Sign Up",
+            style=discord.ButtonStyle.success,
+            emoji="✋",
             custom_id=f"event:signup:{signup_event_id}",
         )
         children += [
@@ -378,14 +382,10 @@ def rich_event_container(
     view.add_item(discord.ui.Container(*children, accent_colour=GOLD))
 
     if image_filename:
-        view.add_item(discord.ui.MediaGallery(
-            discord.MediaGalleryItem(media=f"attachment://{image_filename}")
-        ))
+        view.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{image_filename}")))
 
     return view
 
-
-# ── Single event announcement ──────────────────────────────────────────────────
 
 def event_announce_container(
     title: str,
@@ -432,7 +432,9 @@ def event_announce_container(
 
     if signup_event_id is not None:
         btn = discord.ui.Button(
-            label="Sign Up", style=discord.ButtonStyle.success, emoji="✋",
+            label="Sign Up",
+            style=discord.ButtonStyle.success,
+            emoji="✋",
             custom_id=f"event:signup:{signup_event_id}",
         )
         children += [
@@ -445,11 +447,9 @@ def event_announce_container(
     return view
 
 
-# ── Generic message rebuilder (used by the edit-message context menu) ──────────
-
 def _rebuild_with_text(message: discord.Message, new_text: str) -> discord.ui.LayoutView:
     """Return a LayoutView with new_text, preserving accent colour and thumbnail from the original."""
-    accent        = GOLD
+    accent = GOLD
     thumbnail_url = None
 
     for comp in message.components:
@@ -477,22 +477,20 @@ def _rebuild_with_text(message: discord.Message, new_text: str) -> discord.ui.La
     return view
 
 
-# ── Clan coffer ────────────────────────────────────────────────────────────────
-
 def coffer_donate_container(balance: int, cap: int) -> discord.ui.LayoutView:
     """Public donation channel — shows the live coffer total and a Donate button."""
     full = balance >= cap
-    status = "🔴 **The coffer is currently full** — donations are paused until staff empty it." if full else (
-        f"There's room for **{format_gp(cap - balance)}** more before the coffer is full."
+    status = (
+        "🔴 **The coffer is currently full** — donations are paused until staff empty it."
+        if full
+        else (f"There's room for **{format_gp(cap - balance)}** more before the coffer is full.")
     )
 
     view = discord.ui.LayoutView(timeout=None)
     container = discord.ui.Container(
         discord.ui.TextDisplay("## 💰 Clan Coffer"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        discord.ui.TextDisplay(
-            f"**Current Balance** {format_gp(balance)} / {format_gp(cap)}\n{status}"
-        ),
+        discord.ui.TextDisplay(f"**Current Balance** {format_gp(balance)} / {format_gp(cap)}\n{status}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(
             "Want to chip in? Click **Donate** below — you'll need your RSN, the amount you "
@@ -501,7 +499,9 @@ def coffer_donate_container(balance: int, cap: int) -> discord.ui.LayoutView:
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.ActionRow(
             discord.ui.Button(
-                label="Donate", style=discord.ButtonStyle.success, emoji="💰",
+                label="Donate",
+                style=discord.ButtonStyle.success,
+                emoji="💰",
                 custom_id="coffer:donate",
             )
         ),
@@ -526,18 +526,25 @@ def coffer_panel_container(balance: int, cap: int, holders: list[tuple[str, int]
     container = discord.ui.Container(
         discord.ui.TextDisplay("## 💰 Coffer Management"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        discord.ui.TextDisplay(
-            f"**In-Game Coffer** {format_gp(balance)} / {format_gp(cap)}\n{bar}  {pct}%"
-        ),
+        discord.ui.TextDisplay(f"**In-Game Coffer** {format_gp(balance)} / {format_gp(cap)}\n{bar}  {pct}%"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(f"**Staff Holdings**\n{lines}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.ActionRow(
-            discord.ui.Button(label="Empty Coffer", style=discord.ButtonStyle.primary, emoji="🪣", custom_id="coffer:empty"),
-            discord.ui.Button(label="Adjust My Holdings", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="coffer:adjust"),
+            discord.ui.Button(
+                label="Empty Coffer", style=discord.ButtonStyle.primary, emoji="🪣", custom_id="coffer:empty"
+            ),
+            discord.ui.Button(
+                label="Adjust My Holdings", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="coffer:adjust"
+            ),
         ),
         discord.ui.ActionRow(
-            discord.ui.Button(label="Adjust Coffer Balance", style=discord.ButtonStyle.secondary, emoji="🛠️", custom_id="coffer:adjust_coffer"),
+            discord.ui.Button(
+                label="Adjust Coffer Balance",
+                style=discord.ButtonStyle.secondary,
+                emoji="🛠️",
+                custom_id="coffer:adjust_coffer",
+            ),
         ),
         accent_colour=GOLD,
     )
@@ -564,17 +571,17 @@ def coffer_review_container(
 
     if status == "approved":
         heading = "## ✅ Donation Approved"
-        colour  = discord.Colour.green()
+        colour = discord.Colour.green()
         lines.append(f"**Approved by** {handled_by}")
     elif status == "denied":
         heading = "## ❌ Donation Denied"
-        colour  = discord.Colour.red()
+        colour = discord.Colour.red()
         lines.append(f"**Denied by** {handled_by}")
         if reason:
             lines.append(f"**Reason** {reason}")
     else:
         heading = "## 💰 Donation Pending Review"
-        colour  = GOLD
+        colour = GOLD
 
     children: list[discord.ui.Item] = [
         discord.ui.TextDisplay(heading),
@@ -588,8 +595,12 @@ def coffer_review_container(
         children += [
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
             discord.ui.ActionRow(
-                discord.ui.Button(label="Approve", style=discord.ButtonStyle.success, emoji="✅", custom_id=f"coffer:approve:{txn_id}"),
-                discord.ui.Button(label="Deny", style=discord.ButtonStyle.danger, emoji="❌", custom_id=f"coffer:deny:{txn_id}"),
+                discord.ui.Button(
+                    label="Approve", style=discord.ButtonStyle.success, emoji="✅", custom_id=f"coffer:approve:{txn_id}"
+                ),
+                discord.ui.Button(
+                    label="Deny", style=discord.ButtonStyle.danger, emoji="❌", custom_id=f"coffer:deny:{txn_id}"
+                ),
             ),
         ]
 

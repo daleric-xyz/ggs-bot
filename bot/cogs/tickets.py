@@ -1,4 +1,5 @@
 """Ticket system — private channels, transcript export, close/open/delete controls."""
+
 import html as html_module
 import io
 import logging
@@ -9,13 +10,11 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.clan import NAME
-from bot.utils.checks import is_mod, check_is_mod
+from bot.utils.checks import check_is_mod, is_mod
 from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
-
-# ── Transcript generator ───────────────────────────────────────────────────────
 
 async def generate_transcript(channel: discord.TextChannel) -> tuple[discord.File, dict[str, int]]:
     messages: list[discord.Message] = []
@@ -28,7 +27,7 @@ async def generate_transcript(channel: discord.TextChannel) -> tuple[discord.Fil
 
     parts = [
         '<!DOCTYPE html><html><head><meta charset="utf-8">',
-        f'<title>Transcript — #{html_module.escape(channel.name)}</title>',
+        f"<title>Transcript — #{html_module.escape(channel.name)}</title>",
         "<style>",
         "body{margin:0;background:#313338;color:#dcddde;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}",
         ".hdr{background:#1e1f22;padding:14px 20px;border-bottom:1px solid #232428}",
@@ -47,7 +46,7 @@ async def generate_transcript(channel: discord.TextChannel) -> tuple[discord.Fil
         ".sys{color:#949ba4;font-style:italic;font-size:.8em;text-align:center;padding:6px 0}",
         "</style></head><body>",
         f'<div class="hdr"><h1>#{html_module.escape(channel.name)}</h1>',
-        f'<p>{html_module.escape(channel.guild.name)} &bull; {len(messages)} messages</p></div>',
+        f"<p>{html_module.escape(channel.guild.name)} &bull; {len(messages)} messages</p></div>",
         '<div class="msgs">',
     ]
 
@@ -58,17 +57,16 @@ async def generate_transcript(channel: discord.TextChannel) -> tuple[discord.Fil
             prev_author = None
             continue
 
-        ts      = msg.created_at.strftime("%d %b %Y, %H:%M")
+        ts = msg.created_at.strftime("%d %b %Y, %H:%M")
         compact = msg.author.id == prev_author
 
         if compact:
             parts.append('<div class="msg"><div style="width:40px;flex-shrink:0"></div><div class="bd">')
         else:
-            init = (msg.author.display_name[:1].upper() if msg.author.display_name else "?")
+            init = msg.author.display_name[:1].upper() if msg.author.display_name else "?"
             parts.append(f'<div class="msg"><div class="avi">{html_module.escape(init)}</div><div class="bd">')
             parts.append(
-                f'<span class="auth">{html_module.escape(msg.author.display_name)}</span>'
-                f'<span class="ts">{ts}</span>'
+                f'<span class="auth">{html_module.escape(msg.author.display_name)}</span><span class="ts">{ts}</span>'
             )
 
         if msg.content:
@@ -97,18 +95,15 @@ async def generate_transcript(channel: discord.TextChannel) -> tuple[discord.Fil
     )
 
 
-# ── Channel name helpers ───────────────────────────────────────────────────────
-
 def _slug(display_name: str, max_len: int = 20) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-")
     return s[:max_len].strip("-") or "user"
+
 
 def _channel_name(ticket_type: str, display_name: str, ticket_num: int, *, closed: bool = False) -> str:
     base = f"{ticket_type}-{_slug(display_name)}-{ticket_num:04d}"
     return f"closed-{base}" if closed else base
 
-
-# ── Ticket creation helper (also called from applications.py) ──────────────────
 
 async def create_ticket(
     bot: commands.Bot,
@@ -131,25 +126,33 @@ async def create_ticket(
     ) as cur:
         ticket_num = (await cur.fetchone())[0]
 
-    category  = guild.get_channel(cfg[0]) if cfg and cfg[0] else None
-    mod_role  = guild.get_role(cfg[1])    if cfg and cfg[1] else None
-    admin_role = guild.get_role(cfg[2])   if cfg and cfg[2] else None
+    category = guild.get_channel(cfg[0]) if cfg and cfg[0] else None
+    mod_role = guild.get_role(cfg[1]) if cfg and cfg[1] else None
+    admin_role = guild.get_role(cfg[2]) if cfg and cfg[2] else None
 
     overwrites: dict = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
         guild.me: discord.PermissionOverwrite(
-            view_channel=True, send_messages=True,
-            manage_channels=True, manage_messages=True, read_message_history=True,
+            view_channel=True,
+            send_messages=True,
+            manage_channels=True,
+            manage_messages=True,
+            read_message_history=True,
         ),
         user: discord.PermissionOverwrite(
-            view_channel=True, send_messages=True,
-            read_message_history=True, attach_files=True, embed_links=True,
+            view_channel=True,
+            send_messages=True,
+            read_message_history=True,
+            attach_files=True,
+            embed_links=True,
         ),
     }
     for role in filter(None, [mod_role, admin_role]):
         overwrites[role] = discord.PermissionOverwrite(
-            view_channel=True, send_messages=True,
-            manage_messages=True, read_message_history=True,
+            view_channel=True,
+            send_messages=True,
+            manage_messages=True,
+            read_message_history=True,
         )
 
     channel = await guild.create_text_channel(
@@ -167,7 +170,7 @@ async def create_ticket(
         ticket_id = cur.lastrowid
     await db.commit()
 
-    label   = "Event" if ticket_type == "event" else "Support"
+    label = "Event" if ticket_type == "event" else "Support"
     welcome = discord.Embed(
         title=f"🎫 {label} Ticket #{ticket_num:04d}",
         description=(
@@ -178,7 +181,7 @@ async def create_ticket(
         colour=GOLD,
     )
     close_view = TicketCloseView(ticket_id)
-    msg        = await channel.send(content=user.mention, embed=welcome, view=close_view)
+    msg = await channel.send(content=user.mention, embed=welcome, view=close_view)
     bot.add_view(close_view, message_id=msg.id)
 
     await db.execute("UPDATE tickets SET welcome_message_id = ? WHERE id = ?", (msg.id, ticket_id))
@@ -187,17 +190,23 @@ async def create_ticket(
     return channel
 
 
-# ── Ticket panel (persistent) ──────────────────────────────────────────────────
-
 class TicketTypeSelect(discord.ui.Select):
     def __init__(self):
         super().__init__(
             placeholder="Select ticket type…",
             options=[
-                discord.SelectOption(label="Event Ticket",   value="event",   emoji="📅",
-                                     description="Event help, suggestions, or scheduling"),
-                discord.SelectOption(label="Support Ticket", value="support", emoji="🛡️",
-                                     description="General support, questions, and other requests"),
+                discord.SelectOption(
+                    label="Event Ticket",
+                    value="event",
+                    emoji="📅",
+                    description="Event help, suggestions, or scheduling",
+                ),
+                discord.SelectOption(
+                    label="Support Ticket",
+                    value="support",
+                    emoji="🛡️",
+                    description="General support, questions, and other requests",
+                ),
             ],
             custom_id="ticket:panel:select",
         )
@@ -209,19 +218,19 @@ class TicketTypeSelect(discord.ui.Select):
 class TicketPanelView(discord.ui.LayoutView):
     def __init__(self):
         super().__init__(timeout=None)
-        self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(
-                f"# 🎫 {NAME} Support\n"
-                "Need help or want to raise something with the team? "
-                "Use the menu below to open a ticket and we'll get back to you as soon as possible."
-            ),
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.ActionRow(TicketTypeSelect()),
-            accent_colour=GOLD,
-        ))
+        self.add_item(
+            discord.ui.Container(
+                discord.ui.TextDisplay(
+                    f"# 🎫 {NAME} Support\n"
+                    "Need help or want to raise something with the team? "
+                    "Use the menu below to open a ticket and we'll get back to you as soon as possible."
+                ),
+                discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+                discord.ui.ActionRow(TicketTypeSelect()),
+                accent_colour=GOLD,
+            )
+        )
 
-
-# ── Ticket creation modal ──────────────────────────────────────────────────────
 
 class TicketCreateModal(discord.ui.Modal):
     description = discord.ui.TextInput(
@@ -234,14 +243,17 @@ class TicketCreateModal(discord.ui.Modal):
     def __init__(self, ticket_type: str, panel_message: discord.Message | None = None):
         label = "Event" if ticket_type == "event" else "Support"
         super().__init__(title=f"Create {label} Ticket")
-        self.ticket_type    = ticket_type
-        self.panel_message  = panel_message
+        self.ticket_type = ticket_type
+        self.panel_message = panel_message
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         channel = await create_ticket(
-            interaction.client, interaction.guild,
-            interaction.user, self.ticket_type, self.description.value.strip(),
+            interaction.client,
+            interaction.guild,
+            interaction.user,
+            self.ticket_type,
+            self.description.value.strip(),
         )
         await interaction.followup.send(embed=success(f"Ticket created: {channel.mention}"), ephemeral=True)
 
@@ -252,15 +264,15 @@ class TicketCreateModal(discord.ui.Modal):
                 pass
 
 
-# ── Close button (persistent) ─────────────────────────────────────────────────
-
 class TicketCloseView(discord.ui.View):
     def __init__(self, ticket_id: int):
         super().__init__(timeout=None)
         self.ticket_id = ticket_id
-        btn            = discord.ui.Button(
-            label="Close", style=discord.ButtonStyle.danger,
-            emoji="🔒", custom_id=f"ticket:close:{ticket_id}",
+        btn = discord.ui.Button(
+            label="Close",
+            style=discord.ButtonStyle.danger,
+            emoji="🔒",
+            custom_id=f"ticket:close:{ticket_id}",
         )
         btn.callback = self._close
         self.add_item(btn)
@@ -302,14 +314,18 @@ class TicketCloseView(discord.ui.View):
             child.disabled = True
         await interaction.message.edit(view=self)
 
-        await interaction.channel.send(embed=discord.Embed(
-            description=f"🔒 Ticket closed by {interaction.user.mention}.",
-            colour=0xED4245,
-        ))
+        await interaction.channel.send(
+            embed=discord.Embed(
+                description=f"🔒 Ticket closed by {interaction.user.mention}.",
+                colour=0xED4245,
+            )
+        )
 
         controls_view = TicketControlsView(self.ticket_id)
-        ctrl_msg      = await interaction.channel.send(
-            embed=discord.Embed(title="Staff Controls", description="Use the buttons below to manage this ticket.", colour=GOLD),
+        ctrl_msg = await interaction.channel.send(
+            embed=discord.Embed(
+                title="Staff Controls", description="Use the buttons below to manage this ticket.", colour=GOLD
+            ),
             view=controls_view,
         )
         interaction.client.add_view(controls_view, message_id=ctrl_msg.id)
@@ -319,8 +335,6 @@ class TicketCloseView(discord.ui.View):
         await interaction.client.db.commit()
 
 
-# ── Staff controls (persistent) ───────────────────────────────────────────────
-
 class TicketControlsView(discord.ui.View):
     def __init__(self, ticket_id: int):
         super().__init__(timeout=None)
@@ -328,10 +342,10 @@ class TicketControlsView(discord.ui.View):
 
         for label, emoji, style, suffix, cb in [
             ("Transcript", "📄", discord.ButtonStyle.secondary, "transcript", self._transcript),
-            ("Open",       "🔓", discord.ButtonStyle.success,   "open",       self._open),
-            ("Delete",     "🗑️", discord.ButtonStyle.danger,    "delete",     self._delete),
+            ("Open", "🔓", discord.ButtonStyle.success, "open", self._open),
+            ("Delete", "🗑️", discord.ButtonStyle.danger, "delete", self._delete),
         ]:
-            btn          = discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=f"ticket:{suffix}:{ticket_id}")
+            btn = discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=f"ticket:{suffix}:{ticket_id}")
             btn.callback = cb
             self.add_item(btn)
 
@@ -367,24 +381,26 @@ class TicketControlsView(discord.ui.View):
             cfg = await cur.fetchone()
 
         log_channel = interaction.guild.get_channel(cfg[0]) if cfg and cfg[0] else None
-        user        = interaction.guild.get_member(user_id) or await interaction.client.fetch_user(user_id)
+        user = interaction.guild.get_member(user_id) or await interaction.client.fetch_user(user_id)
 
-        top_users = "\n".join(
-            f"`{count}` {name}"
-            for name, count in sorted(user_counts.items(), key=lambda x: -x[1])[:8]
-        ) or "—"
+        top_users = (
+            "\n".join(f"`{count}` {name}" for name, count in sorted(user_counts.items(), key=lambda x: -x[1])[:8])
+            or "—"
+        )
         summary = discord.Embed(
             title=f"📄 Transcript — {ticket_type.title()} #{ticket_num:04d}",
             colour=GOLD,
         )
-        summary.add_field(name="Ticket Owner",      value=user.mention if user else f"<@{user_id}>", inline=True)
-        summary.add_field(name="Channel",           value=channel.mention,                            inline=True)
-        summary.add_field(name="Type",              value=ticket_type.title(),                        inline=True)
-        summary.add_field(name="Top Contributors",  value=top_users,                                  inline=False)
+        summary.add_field(name="Ticket Owner", value=user.mention if user else f"<@{user_id}>", inline=True)
+        summary.add_field(name="Channel", value=channel.mention, inline=True)
+        summary.add_field(name="Type", value=ticket_type.title(), inline=True)
+        summary.add_field(name="Top Contributors", value=top_users, inline=False)
 
         if log_channel:
             await log_channel.send(embed=summary, file=transcript_file)
-            await interaction.followup.send(embed=success(f"Transcript saved to {log_channel.mention}."), ephemeral=True)
+            await interaction.followup.send(
+                embed=success(f"Transcript saved to {log_channel.mention}."), ephemeral=True
+            )
         else:
             await interaction.followup.send(embed=summary, file=transcript_file, ephemeral=True)
 
@@ -423,7 +439,6 @@ class TicketControlsView(discord.ui.View):
             except discord.HTTPException:
                 pass
 
-        # Re-enable the Close button on the welcome message
         async with interaction.client.db.execute(
             "SELECT welcome_message_id FROM tickets WHERE id = ?", (self.ticket_id,)
         ) as cur:
@@ -432,7 +447,7 @@ class TicketControlsView(discord.ui.View):
         if msg_row and msg_row[0]:
             try:
                 welcome_msg = await interaction.channel.fetch_message(msg_row[0])
-                close_view  = TicketCloseView(self.ticket_id)
+                close_view = TicketCloseView(self.ticket_id)
                 await welcome_msg.edit(view=close_view)
                 interaction.client.add_view(close_view, message_id=msg_row[0])
                 log.info("Re-enabled close button for ticket %s", self.ticket_id)
@@ -478,7 +493,9 @@ class _DeleteConfirmView(discord.ui.View):
                 try:
                     await ch.delete(reason=f"Ticket deleted by {interaction.user}")
                 except discord.Forbidden:
-                    await interaction.followup.send(embed=error("Missing permission to delete this channel."), ephemeral=True)
+                    await interaction.followup.send(
+                        embed=error("Missing permission to delete this channel."), ephemeral=True
+                    )
                     return
 
         await interaction.client.db.execute("DELETE FROM tickets WHERE id = ?", (self.ticket_id,))
@@ -488,8 +505,6 @@ class _DeleteConfirmView(discord.ui.View):
     async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_message(embed=error("Cancelled."), ephemeral=True)
 
-
-# ── Cog ───────────────────────────────────────────────────────────────────────
 
 class Tickets(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -533,8 +548,6 @@ class Tickets(commands.Cog):
         await channel.send(view=TicketPanelView())
         await interaction.followup.send(embed=success(f"Ticket panel posted to {channel.mention}."), ephemeral=True)
 
-    # ── Ticket management slash commands ─────────────────────────────────────
-
     async def _get_ticket(self, interaction: discord.Interaction) -> tuple | None:
         """Return (ticket_id, status) for the ticket in the current channel, or None."""
         async with interaction.client.db.execute(
@@ -560,7 +573,9 @@ class Tickets(commands.Cog):
         user = interaction.guild.get_member(t[0]) if t else None
         if user:
             try:
-                await interaction.channel.set_permissions(user, send_messages=False, view_channel=True, read_message_history=True)
+                await interaction.channel.set_permissions(
+                    user, send_messages=False, view_channel=True, read_message_history=True
+                )
             except discord.Forbidden:
                 pass
 
@@ -573,7 +588,7 @@ class Tickets(commands.Cog):
         if t and t[1]:
             try:
                 msg = await interaction.channel.fetch_message(t[1])
-                cv  = TicketCloseView(ticket_id)
+                cv = TicketCloseView(ticket_id)
                 for child in cv.children:
                     child.disabled = True
                 await msg.edit(view=cv)
@@ -586,12 +601,14 @@ class Tickets(commands.Cog):
             except discord.HTTPException:
                 pass
 
-        await interaction.response.send_message(embed=discord.Embed(
-            description=f"🔒 Ticket closed by {interaction.user.mention}.", colour=0xED4245
-        ))
+        await interaction.response.send_message(
+            embed=discord.Embed(description=f"🔒 Ticket closed by {interaction.user.mention}.", colour=0xED4245)
+        )
         controls_view = TicketControlsView(ticket_id)
         ctrl_msg = await interaction.channel.send(
-            embed=discord.Embed(title="Staff Controls", description="Use the buttons below to manage this ticket.", colour=GOLD),
+            embed=discord.Embed(
+                title="Staff Controls", description="Use the buttons below to manage this ticket.", colour=GOLD
+            ),
             view=controls_view,
         )
         interaction.client.add_view(controls_view, message_id=ctrl_msg.id)
@@ -617,7 +634,9 @@ class Tickets(commands.Cog):
         user = interaction.guild.get_member(t[0]) if t else None
         if user:
             try:
-                await interaction.channel.set_permissions(user, send_messages=True, view_channel=True, read_message_history=True)
+                await interaction.channel.set_permissions(
+                    user, send_messages=True, view_channel=True, read_message_history=True
+                )
             except discord.Forbidden:
                 pass
 
@@ -634,7 +653,7 @@ class Tickets(commands.Cog):
 
         if t and t[1]:
             try:
-                msg        = await interaction.channel.fetch_message(t[1])
+                msg = await interaction.channel.fetch_message(t[1])
                 close_view = TicketCloseView(ticket_id)
                 await msg.edit(view=close_view)
                 interaction.client.add_view(close_view, message_id=t[1])
@@ -666,10 +685,14 @@ class Tickets(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True)
         try:
-            await interaction.channel.set_permissions(user, view_channel=True, send_messages=True, read_message_history=True)
+            await interaction.channel.set_permissions(
+                user, view_channel=True, send_messages=True, read_message_history=True
+            )
             await interaction.followup.send(embed=success(f"{user.mention} added to ticket."), ephemeral=True)
         except discord.Forbidden:
-            await interaction.followup.send(embed=error("Missing permission to update channel permissions."), ephemeral=True)
+            await interaction.followup.send(
+                embed=error("Missing permission to update channel permissions."), ephemeral=True
+            )
 
     @app_commands.command(name="ticket_remove", description="Remove a user from the current ticket")
     @is_mod()
@@ -683,7 +706,9 @@ class Tickets(commands.Cog):
             await interaction.channel.set_permissions(user, overwrite=None)
             await interaction.followup.send(embed=success(f"{user.mention} removed from ticket."), ephemeral=True)
         except discord.Forbidden:
-            await interaction.followup.send(embed=error("Missing permission to update channel permissions."), ephemeral=True)
+            await interaction.followup.send(
+                embed=error("Missing permission to update channel permissions."), ephemeral=True
+            )
 
     @app_commands.command(name="ticket_delete", description="Delete the current ticket channel")
     @is_mod()

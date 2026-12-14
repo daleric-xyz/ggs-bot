@@ -1,4 +1,5 @@
 """Clan coffer management — donations with proof review, staff holdings, and balance tracking."""
+
 import io
 import logging
 
@@ -6,26 +7,22 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.utils.checks import is_mod, check_is_mod
-from bot.utils.embeds import GOLD, error, success
-from bot.utils.coffer import parse_amount, parse_signed_amount, format_gp
-from bot.utils.rsn import get_link
+from bot.utils.checks import check_is_mod, is_mod
+from bot.utils.coffer import format_gp, parse_amount, parse_signed_amount
 from bot.utils.containers import (
     coffer_donate_container,
+    coffer_log_container,
     coffer_panel_container,
     coffer_review_container,
-    coffer_log_container,
 )
+from bot.utils.embeds import error, success
+from bot.utils.rsn import get_link
 
 log = logging.getLogger("ggs-bot")
 
 
-# ── Shared helpers ─────────────────────────────────────────────────────────────
-
 async def _coffer_state(db, guild_id: int) -> tuple[int, int]:
-    async with db.execute(
-        "SELECT balance, cap FROM coffer_state WHERE guild_id = ?", (guild_id,)
-    ) as cur:
+    async with db.execute("SELECT balance, cap FROM coffer_state WHERE guild_id = ?", (guild_id,)) as cur:
         row = await cur.fetchone()
     return (row[0], row[1]) if row else (0, 50_000_000)
 
@@ -133,9 +130,7 @@ async def _refresh_donate_panel(bot: commands.Bot, guild: discord.Guild) -> None
 
 
 async def _log_channel(bot: commands.Bot, guild: discord.Guild) -> discord.TextChannel | None:
-    async with bot.db.execute(
-        "SELECT coffer_log_channel_id FROM guild_config WHERE guild_id = ?", (guild.id,)
-    ) as cur:
+    async with bot.db.execute("SELECT coffer_log_channel_id FROM guild_config WHERE guild_id = ?", (guild.id,)) as cur:
         row = await cur.fetchone()
     return guild.get_channel(row[0]) if row and row[0] else None
 
@@ -143,25 +138,21 @@ async def _log_channel(bot: commands.Bot, guild: discord.Guild) -> discord.TextC
 async def _notify_coffer_full(bot: commands.Bot, guild: discord.Guild) -> None:
     """Ping staff that the coffer needs emptying — once per full period."""
     db = bot.db
-    async with db.execute(
-        "SELECT full_notified FROM coffer_state WHERE guild_id = ?", (guild.id,)
-    ) as cur:
+    async with db.execute("SELECT full_notified FROM coffer_state WHERE guild_id = ?", (guild.id,)) as cur:
         row = await cur.fetchone()
     if row and row[0]:
         return
 
     channel = await _log_channel(bot, guild)
     if channel:
-        async with db.execute(
-            "SELECT mod_role_id FROM guild_config WHERE guild_id = ?", (guild.id,)
-        ) as cur:
+        async with db.execute("SELECT mod_role_id FROM guild_config WHERE guild_id = ?", (guild.id,)) as cur:
             cfg = await cur.fetchone()
         mention = f"<@&{cfg[0]}>" if cfg and cfg[0] else None
         await channel.send(
             content=mention,
             embed=discord.Embed(
                 description="🪣 **The coffer has hit its 50M cap** — donations are paused until "
-                            "it's emptied. Use **Empty Coffer** on the coffer panel to free up space.",
+                "it's emptied. Use **Empty Coffer** on the coffer panel to free up space.",
                 colour=discord.Colour.orange(),
             ),
         )
@@ -173,8 +164,6 @@ async def _notify_coffer_full(bot: commands.Bot, guild: discord.Guild) -> None:
     )
     await db.commit()
 
-
-# ── Donation flow ──────────────────────────────────────────────────────────────
 
 class DonateModal(discord.ui.Modal, title="Donate to the Coffer"):
     rsn = discord.ui.TextInput(label="RSN", max_length=12)
@@ -244,7 +233,9 @@ class DonateModal(discord.ui.Modal, title="Donate to the Coffer"):
             await db.commit()
 
         await interaction.followup.send(
-            embed=success(f"Your donation of **{format_gp(amount)}** has been submitted for staff review. Thanks for chipping in!"),
+            embed=success(
+                f"Your donation of **{format_gp(amount)}** has been submitted for staff review. Thanks for chipping in!"
+            ),
             ephemeral=True,
         )
 
@@ -266,15 +257,15 @@ class _DenyReasonModal(discord.ui.Modal, title="Deny Donation"):
         await interaction.client.get_cog("Coffer")._finish_deny(interaction, self.txn_id, self.reason.value.strip())
 
 
-# ── Staff action modals ────────────────────────────────────────────────────────
-
 class _EmptyModal(discord.ui.Modal, title="Empty Coffer"):
     amount_input = discord.ui.TextInput(label="Amount Withdrawn From Coffer", placeholder="e.g. 10m, 500k")
 
     async def on_submit(self, interaction: discord.Interaction):
         amount = parse_amount(self.amount_input.value)
         if amount is None:
-            await interaction.response.send_message(embed=error("Invalid amount. Try formats like `10m` or `500k`."), ephemeral=True)
+            await interaction.response.send_message(
+                embed=error("Invalid amount. Try formats like `10m` or `500k`."), ephemeral=True
+            )
             return
         await interaction.response.defer(ephemeral=True)
         await interaction.client.get_cog("Coffer")._finish_empty(interaction, amount)
@@ -286,7 +277,9 @@ class _AdjustModal(discord.ui.Modal, title="Adjust My Holdings"):
         placeholder="e.g. +5m to add, -2.5m to remove",
     )
     reason = discord.ui.TextInput(
-        label="Reason", style=discord.TextStyle.paragraph, max_length=300,
+        label="Reason",
+        style=discord.TextStyle.paragraph,
+        max_length=300,
         placeholder="e.g. Reconciling against in-game bank count",
     )
 
@@ -307,7 +300,9 @@ class _AdjustCofferModal(discord.ui.Modal, title="Adjust Coffer Balance"):
         placeholder="e.g. +5m if someone donated in-game, -2.5m if it doesn't match",
     )
     reason = discord.ui.TextInput(
-        label="Reason", style=discord.TextStyle.paragraph, max_length=300,
+        label="Reason",
+        style=discord.TextStyle.paragraph,
+        max_length=300,
         placeholder="e.g. Reconciling against an in-game deposit/withdrawal that bypassed the bot",
     )
 
@@ -321,8 +316,6 @@ class _AdjustCofferModal(discord.ui.Modal, title="Adjust Coffer Balance"):
         await interaction.response.defer(ephemeral=True)
         await interaction.client.get_cog("Coffer")._finish_adjust_coffer(interaction, amount, self.reason.value.strip())
 
-
-# ── Cog ────────────────────────────────────────────────────────────────────────
 
 class Coffer(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -341,24 +334,28 @@ class Coffer(commands.Cog):
         )
         await db.commit()
 
-    # ── Slash commands ────────────────────────────────────────────────────────
-
     @app_commands.command(name="post_coffer_donate_panel", description="Post the coffer donation panel to a channel")
     @is_mod()
     async def post_donate_panel(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None):
         await self._post_panel(
-            interaction, channel,
-            channel_col="coffer_donate_channel_id", message_col="coffer_donate_message_id",
-            refresh=_refresh_donate_panel, label="Donation panel",
+            interaction,
+            channel,
+            channel_col="coffer_donate_channel_id",
+            message_col="coffer_donate_message_id",
+            refresh=_refresh_donate_panel,
+            label="Donation panel",
         )
 
     @app_commands.command(name="post_coffer_panel", description="Post the coffer management panel to a channel")
     @is_mod()
     async def post_panel(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None):
         await self._post_panel(
-            interaction, channel,
-            channel_col="coffer_panel_channel_id", message_col="coffer_panel_message_id",
-            refresh=_refresh_panel, label="Coffer management panel",
+            interaction,
+            channel,
+            channel_col="coffer_panel_channel_id",
+            message_col="coffer_panel_message_id",
+            refresh=_refresh_panel,
+            label="Coffer management panel",
         )
 
     async def _post_panel(self, interaction, channel, *, channel_col, message_col, refresh, label):
@@ -377,8 +374,6 @@ class Coffer(commands.Cog):
         await refresh(interaction.client, interaction.guild)
         await interaction.followup.send(embed=success(f"{label} posted to {target.mention}."), ephemeral=True)
 
-    # ── Component routing ─────────────────────────────────────────────────────
-
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction):
         if interaction.type != discord.InteractionType.component:
@@ -391,7 +386,7 @@ class Coffer(commands.Cog):
         action = parts[1]
 
         if action == "donate":
-            modal             = DonateModal()
+            modal = DonateModal()
             modal.rsn.default = await get_link(self.bot.db, interaction.guild_id, interaction.user.id)
             await interaction.response.send_modal(modal)
         elif action == "empty":
@@ -411,12 +406,8 @@ class Coffer(commands.Cog):
     async def _require_mod(self, interaction: discord.Interaction) -> bool:
         if await check_is_mod(interaction):
             return True
-        await interaction.response.send_message(
-            embed=error("Only mods/admins can manage the coffer."), ephemeral=True
-        )
+        await interaction.response.send_message(embed=error("Only mods/admins can manage the coffer."), ephemeral=True)
         return False
-
-    # ── Donation review ───────────────────────────────────────────────────────
 
     async def _fetch_pending(self, db, guild_id: int, txn_id: int):
         async with db.execute(
@@ -436,7 +427,9 @@ class Coffer(commands.Cog):
             return
         _, user_id, rsn, amount, status, log_message_id, proof_filename = row
         if status != "pending":
-            await interaction.response.send_message(embed=error("This donation has already been reviewed."), ephemeral=True)
+            await interaction.response.send_message(
+                embed=error("This donation has already been reviewed."), ephemeral=True
+            )
             return
 
         balance, cap = await _coffer_state(db, interaction.guild_id)
@@ -473,14 +466,23 @@ class Coffer(commands.Cog):
         donor = interaction.guild.get_member(user_id)
         donor_name = donor.mention if donor else f"<@{user_id}>"
         view = coffer_review_container(
-            txn_id, donor_name, rsn, amount, proof_filename,
-            status="approved", handled_by=interaction.user.mention,
+            txn_id,
+            donor_name,
+            rsn,
+            amount,
+            proof_filename,
+            status="approved",
+            handled_by=interaction.user.mention,
         )
         await self._edit_review_message(interaction, log_message_id, view)
 
         if donor:
             try:
-                await donor.send(embed=success(f"Your donation of **{format_gp(amount)}** to the coffer has been approved. Thanks for the support! 🎉"))
+                await donor.send(
+                    embed=success(
+                        f"Your donation of **{format_gp(amount)}** to the coffer has been approved. Thanks for the support! 🎉"
+                    )
+                )
             except discord.Forbidden:
                 pass
 
@@ -497,7 +499,9 @@ class Coffer(commands.Cog):
             await interaction.response.send_message(embed=error("Donation request not found."), ephemeral=True)
             return
         if row[4] != "pending":
-            await interaction.response.send_message(embed=error("This donation has already been reviewed."), ephemeral=True)
+            await interaction.response.send_message(
+                embed=error("This donation has already been reviewed."), ephemeral=True
+            )
             return
         await interaction.response.send_modal(_DenyReasonModal(txn_id))
 
@@ -523,18 +527,26 @@ class Coffer(commands.Cog):
         donor = interaction.guild.get_member(user_id)
         donor_name = donor.mention if donor else f"<@{user_id}>"
         view = coffer_review_container(
-            txn_id, donor_name, rsn, amount, proof_filename,
-            status="denied", handled_by=interaction.user.mention, reason=reason,
+            txn_id,
+            donor_name,
+            rsn,
+            amount,
+            proof_filename,
+            status="denied",
+            handled_by=interaction.user.mention,
+            reason=reason,
         )
         await self._edit_review_message(interaction, log_message_id, view)
 
         if donor:
             try:
-                await donor.send(embed=discord.Embed(
-                    title="❌ Donation Denied",
-                    description=f"Your donation of **{format_gp(amount)}** wasn't approved.\n\n**Reason:** {reason}\n\nFeel free to resubmit with corrected proof.",
-                    colour=discord.Colour.red(),
-                ))
+                await donor.send(
+                    embed=discord.Embed(
+                        title="❌ Donation Denied",
+                        description=f"Your donation of **{format_gp(amount)}** wasn't approved.\n\n**Reason:** {reason}\n\nFeel free to resubmit with corrected proof.",
+                        colour=discord.Colour.red(),
+                    )
+                )
             except discord.Forbidden:
                 pass
 
@@ -556,8 +568,6 @@ class Coffer(commands.Cog):
             await msg.edit(view=view, attachments=msg.attachments)
         except discord.HTTPException:
             await msg.edit(view=view)
-
-    # ── Staff action handlers ─────────────────────────────────────────────────
 
     async def _finish_empty(self, interaction: discord.Interaction, amount: int):
         db = interaction.client.db
@@ -593,7 +603,9 @@ class Coffer(commands.Cog):
         await self._post_log(interaction, "🪣 Coffer Emptied", lines)
 
         await interaction.followup.send(
-            embed=success(f"Moved **{format_gp(amount)}** from the coffer into your holdings. Coffer is now **{format_gp(new_coffer_balance)} / {format_gp(cap)}**."),
+            embed=success(
+                f"Moved **{format_gp(amount)}** from the coffer into your holdings. Coffer is now **{format_gp(new_coffer_balance)} / {format_gp(cap)}**."
+            ),
             ephemeral=True,
         )
         await _refresh_panel(interaction.client, interaction.guild)
@@ -621,7 +633,9 @@ class Coffer(commands.Cog):
         await self._post_log(interaction, "✏️ Holdings Adjusted", lines)
 
         await interaction.followup.send(
-            embed=success(f"Adjusted your holdings by **{sign}{format_gp(abs(amount))}**. New balance: **{format_gp(new_balance)}**."),
+            embed=success(
+                f"Adjusted your holdings by **{sign}{format_gp(abs(amount))}**. New balance: **{format_gp(new_balance)}**."
+            ),
             ephemeral=True,
         )
         await _refresh_panel(interaction.client, interaction.guild)
@@ -653,7 +667,9 @@ class Coffer(commands.Cog):
         await self._post_log(interaction, "🛠️ Coffer Balance Adjusted", lines)
 
         await interaction.followup.send(
-            embed=success(f"Adjusted the coffer balance by **{sign}{format_gp(abs(amount))}**. New balance: **{format_gp(new_balance)} / {format_gp(cap)}**."),
+            embed=success(
+                f"Adjusted the coffer balance by **{sign}{format_gp(abs(amount))}**. New balance: **{format_gp(new_balance)} / {format_gp(cap)}**."
+            ),
             ephemeral=True,
         )
         await _refresh_panel(interaction.client, interaction.guild)

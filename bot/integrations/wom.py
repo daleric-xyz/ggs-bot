@@ -1,18 +1,20 @@
 """WiseOldMan API v2 client. Read endpoints need no auth; write endpoints use the group verification code."""
+
 import logging
 import time
-import aiohttp
 from datetime import datetime
+
+import aiohttp
 
 log = logging.getLogger("ggs-bot")
 
-BASE    = "https://api.wiseoldman.net/v2"
+BASE = "https://api.wiseoldman.net/v2"
 HEADERS = {"User-Agent": "ggs-bot/1.0 (discord bot; aiohttp)"}
 
 
 class WOMClient:
     def __init__(self, group_id: int, verification_code: str = ""):
-        self.group_id          = group_id
+        self.group_id = group_id
         self.verification_code = verification_code
         self._session: aiohttp.ClientSession | None = None
         self._cache: dict[str, tuple[float, object]] = {}
@@ -34,8 +36,6 @@ class WOMClient:
         value = await fetch()
         self._cache[key] = (time.monotonic(), value)
         return value
-
-    # ── Read endpoints (no auth) ──────────────────────────────────────────
 
     async def get_group(self) -> dict:
         s = await self._session_()
@@ -64,15 +64,15 @@ class WOMClient:
 
     async def get_competition_standings(self, competition_id: int) -> list[dict]:
         """All participants sorted by gains descending. Display code should slice to top 10."""
-        data         = await self.get_competition(competition_id)
+        data = await self.get_competition(competition_id)
         participants = data.get("participations", [])
         log.info("WOM competition %s: %d participations in API response", competition_id, len(participants))
         participants.sort(key=lambda p: p.get("progress", {}).get("gained", 0), reverse=True)
         return [
             {
                 "username": p["player"]["displayName"],
-                "gained":   p.get("progress", {}).get("gained", 0),
-                "rank":     i + 1,
+                "gained": p.get("progress", {}).get("gained", 0),
+                "rank": i + 1,
             }
             for i, p in enumerate(participants)
         ]
@@ -87,9 +87,9 @@ class WOMClient:
         """Gains for all group members for a metric between two dates (fallback for competitions with no WOM ID)."""
         s = await self._session_()
         params = {
-            "metric":    metric,
+            "metric": metric,
             "startDate": start.isoformat(),
-            "endDate":   end.isoformat(),
+            "endDate": end.isoformat(),
         }
         async with s.get(f"{BASE}/groups/{self.group_id}/gained", params=params) as r:
             if not r.ok:
@@ -100,16 +100,16 @@ class WOMClient:
         for entry in data:
             gained = entry.get("data", {}).get("gained", 0)
             if gained > 0:
-                results.append({
-                    "username": entry["player"]["displayName"],
-                    "gained":   int(gained),
-                })
+                results.append(
+                    {
+                        "username": entry["player"]["displayName"],
+                        "gained": int(gained),
+                    }
+                )
         results.sort(key=lambda x: x["gained"], reverse=True)
         for i, p in enumerate(results):
             p["rank"] = i + 1
         return results
-
-    # ── Write endpoints (require group verification code) ─────────────────
 
     async def create_competition(
         self,
@@ -122,11 +122,11 @@ class WOMClient:
             raise ValueError("WOM group verification code required to create competitions.")
         s = await self._session_()
         payload = {
-            "title":                 title,
-            "metric":                metric,
-            "startsAt":              starts_at.isoformat(),
-            "endsAt":                ends_at.isoformat(),
-            "groupId":               self.group_id,
+            "title": title,
+            "metric": metric,
+            "startsAt": starts_at.isoformat(),
+            "endsAt": ends_at.isoformat(),
+            "groupId": self.group_id,
             "groupVerificationCode": self.verification_code,
         }
         async with s.post(f"{BASE}/competitions", json=payload) as r:
@@ -144,7 +144,7 @@ class WOMClient:
         s = await self._session_()
         payload = {
             "verificationCode": self.verification_code,
-            "members":          [{"username": username, "role": role}],
+            "members": [{"username": username, "role": role}],
         }
         async with s.post(f"{BASE}/groups/{self.group_id}/members", json=payload) as r:
             if r.ok:

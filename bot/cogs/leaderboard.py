@@ -1,6 +1,7 @@
 """Clan points leaderboard — auto-awarded for weekly competitions, manually via /points add."""
+
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
@@ -12,27 +13,27 @@ from bot.utils.embeds import GOLD, error, success
 
 log = logging.getLogger("ggs-bot")
 
-WEEKLY_POINTS        = {1: 10, 2: 6, 3: 3}
+WEEKLY_POINTS = {1: 10, 2: 6, 3: 3}
 PARTICIPATION_POINTS = 1
 
 
-# ── Container builders ────────────────────────────────────────────────────────
-
 def _info_container() -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(
-            "## 🏆 How Points Are Earned\n\n"
-            "**⚔️ Weekly Competitions**\n"
-            "🥇 1st — **10 pts**  ·  🥈 2nd — **6 pts**  ·  🥉 3rd — **3 pts**\n"
-            "Participation (meet threshold) — **1 pt**\n"
-            "*Threshold: 30kc boss · 10kc raid · 100k XP skill*\n"
-            "*Activities: 3 collection log slots · 5 clues · 15 rifts*\n\n"
-            "**🎯 Special Events** *(Bingo, Tile Race, Pub Quiz, Hide & Seek, etc.)*\n"
-            "Points awarded by mods — amount varies by event."
-        ),
-        accent_colour=GOLD,
-    ))
+    view.add_item(
+        discord.ui.Container(
+            discord.ui.TextDisplay(
+                "## 🏆 How Points Are Earned\n\n"
+                "**⚔️ Weekly Competitions**\n"
+                "🥇 1st — **10 pts**  ·  🥈 2nd — **6 pts**  ·  🥉 3rd — **3 pts**\n"
+                "Participation (meet threshold) — **1 pt**\n"
+                "*Threshold: 30kc boss · 10kc raid · 100k XP skill*\n"
+                "*Activities: 3 collection log slots · 5 clues · 15 rifts*\n\n"
+                "**🎯 Special Events** *(Bingo, Tile Race, Pub Quiz, Hide & Seek, etc.)*\n"
+                "Points awarded by mods — amount varies by event."
+            ),
+            accent_colour=GOLD,
+        )
+    )
     return view
 
 
@@ -45,28 +46,34 @@ def _leaderboard_container(rows: list[tuple]) -> discord.ui.LayoutView:
     else:
         lines = []
         for i, (rsn, total_points, wins) in enumerate(rows):
-            medal    = medals[i] if i < 3 else f"`{i + 1}.`"
+            medal = medals[i] if i < 3 else f"`{i + 1}.`"
             win_text = f"{wins} win{'s' if wins != 1 else ''}"
             lines.append(f"{medal} **{rsn}** — {total_points} pts · {win_text}")
         body = "\n".join(lines)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     view = discord.ui.LayoutView(timeout=None)
-    view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(f"## 🏅 {NAME} Clan Leaderboard\n\n{body}"),
-        discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-        discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
-        discord.ui.ActionRow(
-            discord.ui.Button(label="Standings", style=discord.ButtonStyle.primary,   emoji="📊", custom_id="member:standings"),
-            discord.ui.Button(label="My Points", style=discord.ButtonStyle.primary,   emoji="🏅", custom_id="member:points"),
-            discord.ui.Button(label="Link RSN",  style=discord.ButtonStyle.secondary, emoji="🔗", custom_id="member:link"),
-        ),
-        accent_colour=GOLD,
-    ))
+    view.add_item(
+        discord.ui.Container(
+            discord.ui.TextDisplay(f"## 🏅 {NAME} Clan Leaderboard\n\n{body}"),
+            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+            discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
+            discord.ui.ActionRow(
+                discord.ui.Button(
+                    label="Standings", style=discord.ButtonStyle.primary, emoji="📊", custom_id="member:standings"
+                ),
+                discord.ui.Button(
+                    label="My Points", style=discord.ButtonStyle.primary, emoji="🏅", custom_id="member:points"
+                ),
+                discord.ui.Button(
+                    label="Link RSN", style=discord.ButtonStyle.secondary, emoji="🔗", custom_id="member:link"
+                ),
+            ),
+            accent_colour=GOLD,
+        )
+    )
     return view
 
-
-# ── DB helpers ────────────────────────────────────────────────────────────────
 
 async def _get_leaderboard(db, guild_id: int) -> list[tuple]:
     async with db.execute(
@@ -87,12 +94,12 @@ async def _get_leaderboard(db, guild_id: int) -> list[tuple]:
 
 async def _award_points(
     db,
-    guild_id:   int,
-    rsn:        str,
+    guild_id: int,
+    rsn: str,
     event_name: str,
     event_type: str,
-    placement:  int | None,
-    points:     int,
+    placement: int | None,
+    points: int,
     awarded_by: int | None,
 ) -> None:
     await db.execute(
@@ -131,12 +138,11 @@ async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
     # Post info container once — stays pinned at top, never deleted
     if not info_msg_id:
         try:
-            info_msg    = await channel.send(view=_info_container())
+            info_msg = await channel.send(view=_info_container())
             info_msg_id = info_msg.id
         except Exception as e:
             log.error("Failed to post leaderboard info container: %s", e)
 
-    # Delete old leaderboard and repost so it floats to the bottom
     if lb_msg_id:
         try:
             await (await channel.fetch_message(lb_msg_id)).delete()
@@ -144,7 +150,7 @@ async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
             pass
 
     try:
-        lb_msg    = await channel.send(view=_leaderboard_container(rows))
+        lb_msg = await channel.send(view=_leaderboard_container(rows))
         lb_msg_id = lb_msg.id
     except Exception as e:
         log.error("Failed to post leaderboard: %s", e)
@@ -163,18 +169,13 @@ async def _refresh_leaderboard(bot: commands.Bot, guild: discord.Guild) -> None:
     await db.commit()
 
 
-# ── Panel award modal (button flow only) ─────────────────────────────────────
-
 class AddPointsModal(discord.ui.Modal, title="Add Points"):
-    rsn_input    = discord.ui.TextInput(label="Player RSN", max_length=50)
+    rsn_input = discord.ui.TextInput(label="Player RSN", max_length=50)
     amount_input = discord.ui.TextInput(label="Points", max_length=6, placeholder="10")
     reason_input = discord.ui.TextInput(
-        label="Reason", max_length=100, required=False,
-        placeholder="Bingo winner, hide & seek 1st, etc."
+        label="Reason", max_length=100, required=False, placeholder="Bingo winner, hide & seek 1st, etc."
     )
-    win_input    = discord.ui.TextInput(
-        label="Count as a win? (yes / no)", max_length=3, default="no"
-    )
+    win_input = discord.ui.TextInput(label="Count as a win? (yes / no)", max_length=3, default="no")
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
@@ -186,14 +187,20 @@ class AddPointsModal(discord.ui.Modal, title="Add Points"):
             await interaction.response.send_message(embed=error("Points must be non-zero."), ephemeral=True)
             return
 
-        rsn       = self.rsn_input.value.strip()
-        reason    = self.reason_input.value.strip() or "Manual award"
-        win       = self.win_input.value.strip().lower() in ("yes", "y", "true", "1")
+        rsn = self.rsn_input.value.strip()
+        reason = self.reason_input.value.strip() or "Manual award"
+        win = self.win_input.value.strip().lower() in ("yes", "y", "true", "1")
         placement = 1 if win else None
 
         await _award_points(
-            interaction.client.db, interaction.guild_id,
-            rsn, reason, "manual", placement, amount, interaction.user.id,
+            interaction.client.db,
+            interaction.guild_id,
+            rsn,
+            reason,
+            "manual",
+            placement,
+            amount,
+            interaction.user.id,
         )
         await interaction.response.defer(ephemeral=True)
         await _refresh_leaderboard(interaction.client, interaction.guild)
@@ -202,8 +209,6 @@ class AddPointsModal(discord.ui.Modal, title="Add Points"):
             embed=success(f"+{amount} pts to **{rsn}** ({reason}){win_note}."), ephemeral=True
         )
 
-
-# ── Cog ───────────────────────────────────────────────────────────────────────
 
 class Leaderboard(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -246,14 +251,22 @@ class Leaderboard(commands.Cog):
         win="Count this as a win on the leaderboard (default: no)",
     )
     @is_mod()
-    async def add(self, interaction: discord.Interaction, rsn: str, amount: int, reason: str = "Manual award", win: bool = False):
+    async def add(
+        self, interaction: discord.Interaction, rsn: str, amount: int, reason: str = "Manual award", win: bool = False
+    ):
         if amount == 0:
             await interaction.response.send_message(embed=error("Points must be non-zero."), ephemeral=True)
             return
         placement = 1 if win else None
         await _award_points(
-            interaction.client.db, interaction.guild_id,
-            rsn, reason, "manual", placement, amount, interaction.user.id,
+            interaction.client.db,
+            interaction.guild_id,
+            rsn,
+            reason,
+            "manual",
+            placement,
+            amount,
+            interaction.user.id,
         )
         await interaction.response.defer(ephemeral=True)
         await _refresh_leaderboard(interaction.client, interaction.guild)
@@ -272,9 +285,7 @@ class Leaderboard(commands.Cog):
         ) as cur:
             row = await cur.fetchone()
         if not row:
-            await interaction.response.send_message(
-                embed=error(f"Award #{award_id} not found."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error(f"Award #{award_id} not found."), ephemeral=True)
             return
         rsn, points, event_name = row
         await interaction.client.db.execute("DELETE FROM point_awards WHERE id = ?", (award_id,))
@@ -307,14 +318,14 @@ class Leaderboard(commands.Cog):
     @is_mod()
     async def history(self, interaction: discord.Interaction, rsn: str | None = None):
         if rsn:
-            query  = (
+            query = (
                 "SELECT id, rsn, event_name, placement, points, awarded_at "
                 "FROM point_awards WHERE guild_id = ? AND rsn LIKE ? "
                 "ORDER BY awarded_at DESC LIMIT 15"
             )
             params = (interaction.guild_id, f"%{rsn}%")
         else:
-            query  = (
+            query = (
                 "SELECT id, rsn, event_name, placement, points, awarded_at "
                 "FROM point_awards WHERE guild_id = ? ORDER BY awarded_at DESC LIMIT 15"
             )
@@ -331,7 +342,7 @@ class Leaderboard(commands.Cog):
         embed = discord.Embed(title=title, colour=GOLD)
         for award_id, r, event_name, placement, pts, awarded_at in rows:
             place_label = {1: "🥇", 2: "🥈", 3: "🥉"}.get(placement, "")
-            ts = discord.utils.format_dt(datetime.fromtimestamp(awarded_at, tz=timezone.utc), "d")
+            ts = discord.utils.format_dt(datetime.fromtimestamp(awarded_at, tz=UTC), "d")
             embed.add_field(
                 name=f"#{award_id} — {r}",
                 value=f"{place_label} {pts} pts · {event_name} · {ts}".strip(),

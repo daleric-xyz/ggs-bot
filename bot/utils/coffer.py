@@ -1,4 +1,5 @@
 """Shared helpers for the clan coffer feature — amount parsing and formatting."""
+
 import re
 
 _SHORTHAND = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}

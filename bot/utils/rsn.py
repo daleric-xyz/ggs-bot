@@ -1,4 +1,5 @@
 """RSN ↔ Discord member linking helpers."""
+
 import re
 
 import discord
@@ -22,9 +23,7 @@ def member_name(guild: discord.Guild, user_id: int) -> str:
 
 
 async def get_link(db, guild_id: int, user_id: int) -> str | None:
-    async with db.execute(
-        "SELECT rsn FROM rsn_links WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)
-    ) as cur:
+    async with db.execute("SELECT rsn FROM rsn_links WHERE guild_id = ? AND user_id = ?", (guild_id, user_id)) as cur:
         row = await cur.fetchone()
     return row[0] if row else None
 
@@ -35,18 +34,14 @@ async def get_links(db, guild_id: int) -> dict[str, int]:
         return {key: uid for key, uid in await cur.fetchall()}
 
 
-async def set_link(
-    db, guild_id: int, user_id: int, rsn: str, source: str, *, override: bool = False
-) -> int | None:
+async def set_link(db, guild_id: int, user_id: int, rsn: str, source: str, *, override: bool = False) -> int | None:
     """Link a member to an RSN, replacing their previous link.
 
     Returns None on success, or the user ID already holding that RSN. override=True
     (staff only) moves the RSN to this member instead.
     """
     rsn, key = rsn.strip(), rsn_key(rsn)
-    async with db.execute(
-        "SELECT user_id FROM rsn_links WHERE guild_id = ? AND rsn_key = ?", (guild_id, key)
-    ) as cur:
+    async with db.execute("SELECT user_id FROM rsn_links WHERE guild_id = ? AND rsn_key = ?", (guild_id, key)) as cur:
         row = await cur.fetchone()
     if row and row[0] != user_id:
         if not override:
@@ -67,7 +62,7 @@ async def set_link(
 
 async def auto_link(db, guild: discord.Guild, memberships: list[dict]) -> int:
     """Link unlinked members whose approved application or server nickname matches a WOM group member."""
-    wom   = {rsn_key(m["player"]["displayName"]): m["player"]["displayName"] for m in memberships}
+    wom = {rsn_key(m["player"]["displayName"]): m["player"]["displayName"] for m in memberships}
     links = await get_links(db, guild.id)
     linked_users, added = set(links.values()), 0
 

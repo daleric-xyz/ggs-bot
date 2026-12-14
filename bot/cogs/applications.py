@@ -1,14 +1,15 @@
 """Clan application system — persistent panel, two-step modal, staff review with approve/deny/ticket."""
+
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot.clan import LOGO_PATH, NAME, WOM_MEMBER_ROLE
-from bot.utils.checks import is_mod, check_is_mod
+from bot.utils.checks import check_is_mod, is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.rsn import member_name, set_link, valid_rsn
 
@@ -25,8 +26,6 @@ QUESTIONS = [
 ]
 
 
-# ── Review embed ───────────────────────────────────────────────────────────────
-
 def _review_embed(
     user: discord.Member | discord.User,
     answers: list[str],
@@ -36,7 +35,7 @@ def _review_embed(
     reviewer: discord.Member | None = None,
 ) -> discord.Embed:
     colour = {"pending": GOLD, "approved": 0x57F287, "denied": 0xED4245}.get(status, GOLD)
-    icon   = {"pending": "📋",  "approved": "✅",       "denied": "❌"}.get(status, "📋")
+    icon = {"pending": "📋", "approved": "✅", "denied": "❌"}.get(status, "📋")
 
     embed = discord.Embed(title=f"{icon} {user.display_name}'s Clan Application", colour=colour)
     embed.set_thumbnail(url=user.display_avatar.url)
@@ -53,7 +52,7 @@ def _review_embed(
             f"User: {user.mention}\n"
             f"Duration: {duration}s\n"
             + (f"Joined guild: {discord.utils.format_dt(joined_at, 'R')}\n" if joined_at else "")
-            + f"Submitted: {discord.utils.format_dt(datetime.fromtimestamp(submitted_at, tz=timezone.utc), 'R')}"
+            + f"Submitted: {discord.utils.format_dt(datetime.fromtimestamp(submitted_at, tz=UTC), 'R')}"
         ),
         inline=False,
     )
@@ -67,15 +66,15 @@ def _review_embed(
     return embed
 
 
-# ── Application panel (persistent) ────────────────────────────────────────────
-
 class ApplicationPanelView(discord.ui.LayoutView):
     def __init__(self, logo_url: str | None = None):
         super().__init__(timeout=None)
 
-        apply_btn          = discord.ui.Button(
-            label="Apply Now", style=discord.ButtonStyle.success,
-            emoji="📋", custom_id="app:panel:apply",
+        apply_btn = discord.ui.Button(
+            label="Apply Now",
+            style=discord.ButtonStyle.success,
+            emoji="📋",
+            custom_id="app:panel:apply",
         )
         apply_btn.callback = self._on_apply
 
@@ -86,16 +85,17 @@ class ApplicationPanelView(discord.ui.LayoutView):
             "-# Make sure your Discord DMs are open so we can send you the outcome."
         )
         header = (
-            discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=logo_url))
-            if logo_url else header_text
+            discord.ui.Section(header_text, accessory=discord.ui.Thumbnail(media=logo_url)) if logo_url else header_text
         )
 
-        self.add_item(discord.ui.Container(
-            header,
-            discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
-            discord.ui.ActionRow(apply_btn),
-            accent_colour=GOLD,
-        ))
+        self.add_item(
+            discord.ui.Container(
+                header,
+                discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
+                discord.ui.ActionRow(apply_btn),
+                accent_colour=GOLD,
+            )
+        )
 
     async def _on_apply(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -124,15 +124,13 @@ class ApplicationPanelView(discord.ui.LayoutView):
         await interaction.followup.send(embed=embed, view=_ConfirmView(), ephemeral=True)
 
 
-# ── Confirmation ───────────────────────────────────────────────────────────────
-
 class _ConfirmView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=300)
 
     @discord.ui.button(label="Begin Application", style=discord.ButtonStyle.success, emoji="📋")
     async def begin(self, interaction: discord.Interaction, _: discord.ui.Button):
-        started_at = int(datetime.now(timezone.utc).timestamp())
+        started_at = int(datetime.now(UTC).timestamp())
         await interaction.response.send_modal(_ApplicationModal(started_at))
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary, emoji="✖️")
@@ -142,14 +140,16 @@ class _ConfirmView(discord.ui.View):
         )
 
 
-# ── Application modal ──────────────────────────────────────────────────────────
-
 class _ApplicationModal(discord.ui.Modal, title=APPLICATION_NAME[:45]):
-    q1 = discord.ui.TextInput(label="What is your Runescape username?",                 placeholder="e.g. Zezima",   max_length=12)
-    q2 = discord.ui.TextInput(label="What is your time zone?",                          placeholder="e.g. GMT, EST", max_length=50)
-    q3 = discord.ui.TextInput(label="What is your total level?",                        placeholder="e.g. 2277",     max_length=10)
-    q4 = discord.ui.TextInput(label="What level of PvM experience do you have?",        style=discord.TextStyle.paragraph, max_length=500)
-    q5 = discord.ui.TextInput(label="Events interest & how did you hear about us?",     style=discord.TextStyle.paragraph, max_length=500)
+    q1 = discord.ui.TextInput(label="What is your Runescape username?", placeholder="e.g. Zezima", max_length=12)
+    q2 = discord.ui.TextInput(label="What is your time zone?", placeholder="e.g. GMT, EST", max_length=50)
+    q3 = discord.ui.TextInput(label="What is your total level?", placeholder="e.g. 2277", max_length=10)
+    q4 = discord.ui.TextInput(
+        label="What level of PvM experience do you have?", style=discord.TextStyle.paragraph, max_length=500
+    )
+    q5 = discord.ui.TextInput(
+        label="Events interest & how did you hear about us?", style=discord.TextStyle.paragraph, max_length=500
+    )
 
     def __init__(self, started_at: int):
         super().__init__()
@@ -157,10 +157,15 @@ class _ApplicationModal(discord.ui.Modal, title=APPLICATION_NAME[:45]):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        now      = int(datetime.now(timezone.utc).timestamp())
+        now = int(datetime.now(UTC).timestamp())
         duration = now - self.started_at
-        answers  = [self.q1.value.strip(), self.q2.value.strip(), self.q3.value.strip(),
-                    self.q4.value.strip(), self.q5.value.strip()]
+        answers = [
+            self.q1.value.strip(),
+            self.q2.value.strip(),
+            self.q3.value.strip(),
+            self.q4.value.strip(),
+            self.q5.value.strip(),
+        ]
 
         db = interaction.client.db
         async with db.execute(
@@ -179,45 +184,53 @@ class _ApplicationModal(discord.ui.Modal, title=APPLICATION_NAME[:45]):
         if cfg and cfg[0]:
             review_ch = interaction.guild.get_channel(cfg[0])
             if review_ch:
-                embed   = _review_embed(interaction.user, answers, now, duration)
-                view    = ApplicationReviewView(app_id)
-                pings   = " ".join(f"<@&{r}>" for r in cfg[1:] if r)
-                msg     = await review_ch.send(content=pings, embed=embed, view=view)
+                embed = _review_embed(interaction.user, answers, now, duration)
+                view = ApplicationReviewView(app_id)
+                pings = " ".join(f"<@&{r}>" for r in cfg[1:] if r)
+                msg = await review_ch.send(content=pings, embed=embed, view=view)
                 interaction.client.add_view(view, message_id=msg.id)
                 await db.execute("UPDATE applications SET review_message_id = ? WHERE id = ?", (msg.id, app_id))
                 await db.commit()
 
-        log.info("Application submitted: user=%s rs_username=%s guild=%s duration=%ds",
-                 interaction.user, answers[0], interaction.guild_id, duration)
+        log.info(
+            "Application submitted: user=%s rs_username=%s guild=%s duration=%ds",
+            interaction.user,
+            answers[0],
+            interaction.guild_id,
+            duration,
+        )
         await interaction.followup.send(
             embed=success("Your application has been submitted! Our team will review it and get back to you soon."),
             ephemeral=True,
         )
 
         try:
-            await interaction.user.send(embed=discord.Embed(
-                title="✅ Application Submitted",
-                description=(
-                    f"Thanks for applying to join **{NAME}**! "
-                    "Our staff team will review your application and get back to you via DM as soon as possible."
-                ),
-                colour=GOLD,
-            ))
+            await interaction.user.send(
+                embed=discord.Embed(
+                    title="✅ Application Submitted",
+                    description=(
+                        f"Thanks for applying to join **{NAME}**! "
+                        "Our staff team will review your application and get back to you via DM as soon as possible."
+                    ),
+                    colour=GOLD,
+                )
+            )
         except discord.Forbidden:
             pass
 
-
-# ── Staff review view (persistent) ────────────────────────────────────────────
 
 async def _register_rsn(interaction: discord.Interaction, user_id: int, rsn: str) -> list[str]:
     """Link an approved applicant's RSN and add it to the WOM group. Returns a line per step for staff."""
     bot = interaction.client
     if not valid_rsn(rsn):
-        return [f"⚠️ **{rsn}** isn't a valid RSN, so it wasn't linked or added to WOM. Use **Link RSN** on the control panel."]
+        return [
+            f"⚠️ **{rsn}** isn't a valid RSN, so it wasn't linked or added to WOM. Use **Link RSN** on the control panel."
+        ]
 
     holder = await set_link(bot.db, interaction.guild_id, user_id, rsn, "application")
-    lines  = [
-        f"⚠️ **{rsn}** is already linked to **{member_name(interaction.guild, holder)}**, so it wasn't linked." if holder
+    lines = [
+        f"⚠️ **{rsn}** is already linked to **{member_name(interaction.guild, holder)}**, so it wasn't linked."
+        if holder
         else f"🔗 Linked to **{rsn}**."
     ]
     if not bot.wom:
@@ -238,11 +251,11 @@ class ApplicationReviewView(discord.ui.View):
         self.app_id = app_id
 
         for label, emoji, style, suffix, cb in [
-            ("Approve",     "✅", discord.ButtonStyle.success, "approve", self._approve),
-            ("Deny",        "❌", discord.ButtonStyle.danger,  "deny",    self._deny),
-            ("Open Ticket", "🎫", discord.ButtonStyle.primary, "ticket",  self._ticket),
+            ("Approve", "✅", discord.ButtonStyle.success, "approve", self._approve),
+            ("Deny", "❌", discord.ButtonStyle.danger, "deny", self._deny),
+            ("Open Ticket", "🎫", discord.ButtonStyle.primary, "ticket", self._ticket),
         ]:
-            btn          = discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=f"app:{suffix}:{app_id}")
+            btn = discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=f"app:{suffix}:{app_id}")
             btn.callback = cb
             self.add_item(btn)
 
@@ -262,12 +275,14 @@ class ApplicationReviewView(discord.ui.View):
             row = await cur.fetchone()
 
         if not row or row[4] != "pending":
-            await interaction.response.send_message(embed=error("This application has already been reviewed."), ephemeral=True)
+            await interaction.response.send_message(
+                embed=error("This application has already been reviewed."), ephemeral=True
+            )
             return
 
         user_id, answers_json, submitted_at, duration, _ = row
         answers = json.loads(answers_json)
-        db      = interaction.client.db
+        db = interaction.client.db
 
         await interaction.response.defer()
         async with db.execute(
@@ -295,7 +310,7 @@ class ApplicationReviewView(discord.ui.View):
 
         if member:
             if cfg:
-                nm_role  = interaction.guild.get_role(cfg[0]) if cfg[0] else None
+                nm_role = interaction.guild.get_role(cfg[0]) if cfg[0] else None
                 mem_role = interaction.guild.get_role(cfg[1]) if cfg[1] else None
                 if not nm_role and cfg[0]:
                     log.warning("Non-member role %s not found in guild", cfg[0])
@@ -314,17 +329,19 @@ class ApplicationReviewView(discord.ui.View):
             else:
                 log.warning("No guild config — non_member_role_id / member_role_id not configured")
             try:
-                await member.send(embed=discord.Embed(
-                    description=(
-                        f"Your application for `{APPLICATION_NAME}` has been accepted by {interaction.user.mention}.\n"
-                        "Feel free to browse through the Discord channels, and let us know if you have any questions or concerns!"
-                    ),
-                    colour=0x57F287,
-                ))
+                await member.send(
+                    embed=discord.Embed(
+                        description=(
+                            f"Your application for `{APPLICATION_NAME}` has been accepted by {interaction.user.mention}.\n"
+                            "Feel free to browse through the Discord channels, and let us know if you have any questions or concerns!"
+                        ),
+                        colour=0x57F287,
+                    )
+                )
             except discord.Forbidden:
                 pass
 
-        user  = member or await interaction.client.fetch_user(user_id)
+        user = member or await interaction.client.fetch_user(user_id)
         embed = _review_embed(user, answers, submitted_at, duration, status="approved", reviewer=interaction.user)
         self._disable_all()
         log.info("Application approved: app_id=%s user=%s reviewer=%s", self.app_id, user_id, interaction.user)
@@ -343,9 +360,7 @@ class ApplicationReviewView(discord.ui.View):
             await interaction.response.send_message(embed=error("Mod access required."), ephemeral=True)
             return
 
-        async with interaction.client.db.execute(
-            "SELECT status FROM applications WHERE id = ?", (self.app_id,)
-        ) as cur:
+        async with interaction.client.db.execute("SELECT status FROM applications WHERE id = ?", (self.app_id,)) as cur:
             row = await cur.fetchone()
 
         if not row or row[0] != "pending":
@@ -374,13 +389,19 @@ class ApplicationReviewView(discord.ui.View):
 
         applicant = interaction.guild.get_member(row[0])
         if not applicant:
-            await interaction.response.send_message(embed=error("Applicant is no longer in the server."), ephemeral=True)
+            await interaction.response.send_message(
+                embed=error("Applicant is no longer in the server."), ephemeral=True
+            )
             return
 
         await interaction.response.defer(ephemeral=True)
         from bot.cogs.tickets import create_ticket
+
         channel = await create_ticket(
-            interaction.client, interaction.guild, applicant, "support",
+            interaction.client,
+            interaction.guild,
+            applicant,
+            "support",
             f"Application review — opened by {interaction.user.display_name}",
         )
         await interaction.followup.send(embed=success(f"Ticket opened: {channel.mention}"), ephemeral=True)
@@ -389,9 +410,9 @@ class ApplicationReviewView(discord.ui.View):
 class _DenyConfirmView(discord.ui.View):
     def __init__(self, app_id: int, review_message: discord.Message, review_view: ApplicationReviewView):
         super().__init__(timeout=60)
-        self.app_id         = app_id
+        self.app_id = app_id
         self.review_message = review_message
-        self.review_view    = review_view
+        self.review_view = review_view
 
     @discord.ui.button(label="Deny Application", style=discord.ButtonStyle.danger, emoji="❌")
     async def confirm(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -424,17 +445,19 @@ class _DenyConfirmView(discord.ui.View):
         member = interaction.guild.get_member(user_id)
         if member:
             try:
-                await member.send(embed=discord.Embed(
-                    description=(
-                        f"Your application for `{APPLICATION_NAME}` has been denied by {interaction.user.mention}.\n"
-                        "Feel free to DM one of the Owners if you feel that this wasn't the right decision."
-                    ),
-                    colour=0xED4245,
-                ))
+                await member.send(
+                    embed=discord.Embed(
+                        description=(
+                            f"Your application for `{APPLICATION_NAME}` has been denied by {interaction.user.mention}.\n"
+                            "Feel free to DM one of the Owners if you feel that this wasn't the right decision."
+                        ),
+                        colour=0xED4245,
+                    )
+                )
             except discord.Forbidden:
                 pass
 
-        user  = member or await interaction.client.fetch_user(user_id)
+        user = member or await interaction.client.fetch_user(user_id)
         embed = _review_embed(user, answers, submitted_at, duration, status="denied", reviewer=interaction.user)
         self.review_view._disable_all()
         await self.review_message.edit(embed=embed, view=self.review_view)
@@ -445,8 +468,6 @@ class _DenyConfirmView(discord.ui.View):
     async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.send_message(embed=error("Cancelled."), ephemeral=True)
 
-
-# ── Cog ───────────────────────────────────────────────────────────────────────
 
 class Applications(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -481,7 +502,9 @@ class Applications(commands.Cog):
         except discord.HTTPException as e:
             log.error("Failed to assign non-member role to %s: %s", member, e)
 
-    @app_commands.command(name="application_panel", description="Post the clan application panel in the configured channel")
+    @app_commands.command(
+        name="application_panel", description="Post the clan application panel in the configured channel"
+    )
     @is_mod()
     async def application_panel_cmd(self, interaction: discord.Interaction):
         async with interaction.client.db.execute(
@@ -512,7 +535,9 @@ class Applications(commands.Cog):
         else:
             await channel.send(view=ApplicationPanelView())
 
-        await interaction.followup.send(embed=success(f"Application panel posted to {channel.mention}."), ephemeral=True)
+        await interaction.followup.send(
+            embed=success(f"Application panel posted to {channel.mention}."), ephemeral=True
+        )
 
 
 async def setup(bot: commands.Bot):

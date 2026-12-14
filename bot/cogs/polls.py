@@ -1,14 +1,15 @@
 """Poll system — button-based voting with live result embeds."""
+
 import json
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.checks import is_mod
-from bot.utils.embeds import GOLD, poll_embed, error, success
+from bot.utils.embeds import GOLD, error, poll_embed, success
 
 log = logging.getLogger("ggs-bot")
 
@@ -54,8 +55,8 @@ class PollCreateModal(discord.ui.Modal, title="Create a Poll"):
         except ValueError:
             hours = 24
 
-        closes_at = datetime.now(timezone.utc) + timedelta(hours=hours)
-        question  = self.question.value.strip()
+        closes_at = datetime.now(UTC) + timedelta(hours=hours)
+        question = self.question.value.strip()
 
         db = interaction.client.db
         async with db.execute(
@@ -91,7 +92,8 @@ class PollChannelView(discord.ui.View):
         cls=discord.ui.ChannelSelect,
         placeholder="Override channel (leave blank to use default)",
         channel_types=[discord.ChannelType.text],
-        min_values=0, max_values=1,
+        min_values=0,
+        max_values=1,
     )
     async def override_channel(self, interaction: discord.Interaction, select: discord.ui.ChannelSelect):
         if select.values:
@@ -124,7 +126,7 @@ class VoteButton(discord.ui.Button):
             label=label[:80],
             custom_id=f"poll:{poll_id}:vote:{option_index}",
         )
-        self.poll_id      = poll_id
+        self.poll_id = poll_id
         self.option_index = option_index
 
     async def callback(self, interaction: discord.Interaction):
@@ -134,9 +136,7 @@ class VoteButton(discord.ui.Button):
             row = await cur.fetchone()
 
         if not row or row[0]:
-            await interaction.response.send_message(
-                embed=error("This poll is closed."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("This poll is closed."), ephemeral=True)
             return
 
         options = json.loads(row[1])
@@ -180,9 +180,7 @@ class CloseButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         if not await _has_mod_perms(interaction):
-            await interaction.response.send_message(
-                embed=error("Only mods can close polls."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("Only mods can close polls."), ephemeral=True)
             return
 
         await _close_poll(interaction.client.db, self.poll_id, interaction.message)
@@ -207,14 +205,12 @@ class PollsPanel(discord.ui.View):
             rows = await cur.fetchall()
 
         if not rows:
-            await interaction.response.send_message(
-                embed=error("No active polls."), ephemeral=True
-            )
+            await interaction.response.send_message(embed=error("No active polls."), ephemeral=True)
             return
 
         embed = discord.Embed(title="📋 Active Polls", colour=GOLD)
         for pid, question, closes_at in rows:
-            ts = discord.utils.format_dt(datetime.fromtimestamp(closes_at, tz=timezone.utc), "R")
+            ts = discord.utils.format_dt(datetime.fromtimestamp(closes_at, tz=UTC), "R")
             embed.add_field(name=f"#{pid} — {question}", value=f"Closes {ts}", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -252,15 +248,15 @@ class Polls(commands.Cog):
 
     @tasks.loop(minutes=1)
     async def auto_close_loop(self):
-        now = int(datetime.now(timezone.utc).timestamp())
-        db  = self.bot.db
+        now = int(datetime.now(UTC).timestamp())
+        db = self.bot.db
         async with db.execute(
             "SELECT id, channel_id, message_id, question, options FROM polls WHERE is_closed = 0 AND closes_at <= ?",
             (now,),
         ) as cur:
             rows = await cur.fetchall()
 
-        for poll_id, channel_id, message_id, question, options_json in rows:
+        for poll_id, channel_id, message_id, _question, _options in rows:
             channel = self.bot.get_channel(channel_id)
             try:
                 if channel and message_id:
@@ -303,17 +299,15 @@ async def _get_voters(db, poll_id: int) -> dict[int, list[int]]:
 
 
 async def _close_poll(db, poll_id: int, message: discord.Message) -> None:
-    async with db.execute(
-        "SELECT question, options FROM polls WHERE id = ?", (poll_id,)
-    ) as cur:
+    async with db.execute("SELECT question, options FROM polls WHERE id = ?", (poll_id,)) as cur:
         row = await cur.fetchone()
     if not row:
         return
 
     question, options_json = row
     options = json.loads(options_json)
-    votes   = await _get_votes(db, poll_id)
-    voters  = await _get_voters(db, poll_id)
+    votes = await _get_votes(db, poll_id)
+    voters = await _get_voters(db, poll_id)
 
     embed = poll_embed(poll_id, question, options, votes, closed=True, voters=voters)
     await message.edit(embed=embed, view=None)
@@ -330,9 +324,10 @@ async def _send_poll_prompt(interaction: discord.Interaction) -> None:
     ) as cur:
         row = await cur.fetchone()
     default_id = row[0] if row else None
-    ch  = interaction.guild.get_channel(default_id) if default_id else None
+    ch = interaction.guild.get_channel(default_id) if default_id else None
     desc = (
-        f"Default channel: {ch.mention}" if ch
+        f"Default channel: {ch.mention}"
+        if ch
         else "⚠️ No default polls channel set — configure one in `/admin` → Channels."
     )
     embed = discord.Embed(
