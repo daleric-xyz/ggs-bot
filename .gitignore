@@ -9,6 +9,7 @@ token.json
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/backups/
 
 # Python
 __pycache__/

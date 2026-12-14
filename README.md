@@ -14,14 +14,16 @@ A single persistent message posted to a staff channel containing all management 
 - Discord Scheduled Events created natively alongside the announcement
 - **Sign Up button** on every event announcement — members enter their RSN and expected playtime; clicking again shows their entry with Update / Withdraw options
 - **30-day events board** — reposts to the bottom of the channel on every event change, so it always appears as the latest message
-- **Reminders** — automatic pings at 24h, 1h, and 10 minutes before each event starts (non-overlapping, only the appropriate reminder fires at each interval)
 
 ### Boss of the Week / Skill of the Week
-- **Fully automated** — every Monday at midnight UTC, the bot picks the least-recently-used boss or skill, alternating each week (boss → skill → boss…), creates a WOM competition, and posts the announcement
+- **Member vote** — opens in the polls channel every Thursday at 18:00 UTC with 3 bosses and 3 skills; one changeable vote each, closes Sunday 20:00 UTC
+- **Staff preview** — the winner is posted to the review channel on Sunday with Approve / Amend / Cancel; whatever it shows is what runs if nobody responds
+- **Fully automated** — every Monday at midnight UTC the bot creates the WOM competition and posts the announcement. With no votes it picks the least-recently-used boss or skill, alternating each week
 - **Discord Scheduled Events** — competitions appear in the server Events tab and on the 30-day board automatically
 - **Announcement lifecycle** — post reads "is coming up!" when created in advance, then automatically updates to "has started!" when the start time arrives
 - **Manual override** — Pick BotW / Pick SotW shows a confirmation step with options to set custom dates, re-roll, or cancel; warns if the same item was used in the last 14 days
-- **Automatic results** — standings fetched from WOM and posted when each competition ends
+- **Automatic results** — standings fetched from WOM and posted when each competition ends; if WOM is down it retries every 30 minutes for two days, then alerts staff
+- **Standings button** on announcements and the leaderboard — live top 10 plus your own position
 - **Participation thresholds** — minimum 30 kc (bosses), 10 kc (raids), or 100k XP (skills) required to qualify for leaderboard points
 - **Pool management** — 67 bosses and 25 skills with least-recently-used rotation; individual items can be excluded per guild via `/pool exclude`
 - WOM and TempleOSRS links included in all competition posts
@@ -39,6 +41,12 @@ A single persistent message posted to a staff channel containing all management 
 - `/points remove <id>` — remove an entry (autocomplete shows recent awards by RSN)
 - `/points history [rsn]` — view recent awards for a player or the whole clan
 - `/points refresh` — manually repost the leaderboard
+
+### Members
+- **RSN linking** — members are matched to the WOM group by approved application or server nickname, and can link themselves with **Link RSN** on the leaderboard; staff can link anyone from the control panel
+- **My Points** — members see their own points, rank, and recent awards
+- **Ranks Due** — staff list of members whose time in the clan (WOM join date) has earned a higher rank, with a Promote button for the Discord role
+- **Inactive** — staff list of members with no WOM gains for 30/60/90/180+ days, with CSV download
 
 ### Event Signups
 - **Sign Up** button on event announcements collects RSN and expected playtime from members
@@ -65,7 +73,7 @@ A single persistent message posted to a staff channel containing all management 
 - Single modal with 5 questions: RS username, time zone, total level, PvM experience, events interest & how they heard about us
 - Duplicate-pending check prevents double submissions
 - Submitted applications appear in the staff review channel with all answers, submission stats, and role pings for the review team
-- Staff review buttons: **Approve** (removes Non-Member role, grants Sapphire role, DMs acceptance message), **Deny** (confirmation step, DMs denial message), **Open Ticket** (creates a linked support ticket for the applicant)
+- Staff review buttons: **Approve** (removes Non-Member role, grants Sapphire role, links their RSN, adds them to the WOM group, DMs acceptance message), **Deny** (confirmation step, DMs denial message), **Open Ticket** (creates a linked support ticket for the applicant)
 
 ### Tickets
 - Panel with **Event Ticket** and **Support Ticket** select menu; resets after each submission so the next ticket can be opened immediately
@@ -80,7 +88,7 @@ A single persistent message posted to a staff channel containing all management 
 ### Admin Panel (`/admin`)
 | Section | What you configure |
 |---|---|
-| Channels | Events announcements, events board, reminders, announcements, leaderboard |
+| Channels | Events announcements, events board, announcements, polls, leaderboard |
 | Roles | Mod, Admin, Non-Member (auto-assigned on join, removed on approval), Member/Sapphire (granted on approval) |
 | Applications & Tickets | Applications panel channel, staff review channel, ticket panel channel, ticket transcripts channel, ticket channels category |
 | Coffer | Donate channel (public), log channel (private staff review/transaction log), panel channel (staff coffer management panel) |
@@ -159,7 +167,7 @@ python -m bot.main
 1. Run the bot and invite it to your server
 2. Use `/admin` to open the admin panel
 3. **Roles** → set Mod, Admin, Non-Member, and Member/Sapphire roles
-4. **Channels** → set events announcements, events board, reminders, and announcements channels
+4. **Channels** → set events announcements, events board, announcements, and polls channels
 5. **Applications & Tickets** → set all five channel/category fields
 6. **Integrations** → set WOM and TempleOSRS group IDs if not already in `.env`
 7. **Post Control Panel** → select the staff channel to post the management panel in
@@ -180,7 +188,7 @@ python -m bot.main
 | `/results` | View current competition standings (with option to post publicly) |
 | `/poll` | Open the poll management panel |
 | `/announce` | Post a clan announcement |
-| `/event_cancel <id>` | Cancel a scheduled event by its database ID |
+| `/event_cancel <event>` | Cancel an event (autocomplete) and remove its announcement, Discord event, and WOM competition |
 | `/signups list [event]` | View signups for an event (defaults to most recent) |
 | `/signups export [event]` | Download signups as a CSV file (defaults to most recent) |
 | `/application_panel` | Post the clan application panel to the configured channel |
@@ -214,13 +222,16 @@ ggs-bot/
 │   ├── cogs/
 │   │   ├── admin.py             # /admin — full server configuration
 │   │   ├── panel.py             # Persistent control panel (all sections in one message)
-│   │   ├── events.py            # /events — scheduled events, board, reminders
+│   │   ├── events.py            # /events — scheduled events, board, signups
 │   │   ├── competitions.py      # /competition — BotW/SotW, WOM integration, results loop
 │   │   ├── polls.py             # /poll — button voting, auto-close
 │   │   ├── applications.py      # Apply Now panel, single modal, staff review, auto non-member role
 │   │   ├── leaderboard.py       # Clan points leaderboard, auto-awards from competitions
 │   │   ├── tickets.py           # Ticket panel, private channels, transcripts
-│   │   └── coffer.py            # Clan coffer — donations, staff holdings, transaction log
+│   │   ├── coffer.py            # Clan coffer — donations, staff holdings, transaction log
+│   │   ├── comp_vote.py         # Weekly member vote for the next competition
+│   │   ├── members.py           # RSN linking, standings, points, ranks due, inactivity
+│   │   └── maintenance.py       # Nightly database backup
 │   ├── integrations/
 │   │   ├── wom.py               # Wise Old Man API client
 │   │   └── temple.py            # TempleOSRS API client
@@ -228,6 +239,8 @@ ggs-bot/
 │       ├── checks.py            # is_mod() decorator + check_is_mod() helper
 │       ├── embeds.py            # Shared embed builders and colour palette
 │       ├── containers.py        # Components v2 LayoutView builders
+│       ├── backup.py            # SQLite snapshots
+│       ├── rsn.py               # RSN ↔ Discord link helpers
 │       ├── coffer.py            # GP amount parsing/formatting helpers (e.g. "5m" → 5,000,000)
 │       └── wiki.py              # OSRS wiki sprite URLs
 ├── data/
@@ -245,9 +258,11 @@ ggs-bot/
 
 All data is stored in a local SQLite database (`data/ggs.db` by default). The bot handles restarts gracefully — all persistent Discord views (panels, poll buttons, ticket controls, application review buttons) are re-registered on startup via `cog_load`. No data is lost when the bot restarts.
 
+A verified snapshot is saved to `data/backups/` every night at 04:00 UTC, keeping the last 14. These sit on the same disk as the bot, so keep an off-machine copy too.
+
 Use **Backup DB** in `/admin` to download a timestamped copy of the database at any time.
 
-The database can be inspected while the bot is running using [DB Browser for SQLite](https://sqlitebrowser.org/) or any SQLite-compatible client (SQLite uses WAL mode which allows concurrent reads).
+The database can be inspected while the bot is running using [DB Browser for SQLite](https://sqlitebrowser.org/) or any SQLite-compatible client (open it read-only to avoid locking the bot out).
 
 ---
 

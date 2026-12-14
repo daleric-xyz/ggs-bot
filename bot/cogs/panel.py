@@ -1,5 +1,6 @@
 """Single persistent control panel — one message, all panels combined in one LayoutView."""
 import io
+import logging
 
 import discord
 from discord import app_commands
@@ -11,6 +12,8 @@ from bot.utils.embeds import GOLD, error, success
 from bot.utils.containers import announcement_container
 
 LOGO_PATH = Path("assets/clan_logo.png")
+
+log = logging.getLogger("ggs-bot")
 
 S = discord.ButtonStyle
 B = discord.ui.Button
@@ -93,13 +96,12 @@ class EventExportView(discord.ui.View):
 # ── Single combined panel ─────────────────────────────────────────────────────
 
 class ClanManagementPanel(discord.ui.LayoutView):
-    """All four management panels in one message."""
+    """All management panels in one message. Discord allows 40 components in total — this is close to it."""
 
     def __init__(self, logo_url: str | None = None):
         super().__init__(timeout=None)
 
         SEP_LG = discord.ui.Separator(spacing=discord.SeparatorSpacing.large)
-        SEP_SM = discord.ui.Separator(spacing=discord.SeparatorSpacing.small)
 
         header_text = discord.ui.TextDisplay(
             "# GGs Clan Management\n"
@@ -114,7 +116,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
         self.add_item(discord.ui.Container(
             # ── Header ────────────────────────────────────────────────────────
             header,
-            SEP_LG,
 
             # ── Events ────────────────────────────────────────────────────────
             discord.ui.TextDisplay(
@@ -122,7 +123,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 "Create and manage clan events — bingo, tile race, XP gathering, and more. "
                 "New events are announced in the events channel and added to the 30-day board."
             ),
-            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Create Event",    S.success,   "📅", "static:events:create",   self._on_create),
                 _btn("Upcoming Events", S.secondary, "📋", "static:events:upcoming", self._on_upcoming),
@@ -136,9 +136,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 "## 🏆 Competitions\n"
                 "Manage Boss of the Week and Skill of the Week.\n"
                 "**Pick** lets you choose the boss or skill manually — a confirmation step lets you set custom dates before posting. "
-                "The weekly rotation runs automatically every Monday."
+                "Members vote from Thursday to Sunday, and the winner starts automatically on Monday."
             ),
-            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Pick BotW",        S.success,   "🗡️", "static:comp:pick_botw", self._on_pick_botw),
                 _btn("Pick SotW",        S.success,   "⚔️", "static:comp:pick_sotw", self._on_pick_sotw),
@@ -153,7 +152,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 "Create polls for the clan. "
                 "Members vote using the buttons on each poll message."
             ),
-            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Create Poll",  S.success,   "📊", "static:polls:create", self._on_create_poll),
                 _btn("Active Polls", S.secondary, "📋", "static:polls:list",   self._on_list_polls),
@@ -166,7 +164,6 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 "Post a clan announcement. "
                 "Defaults to the configured announcements channel — override per post if needed."
             ),
-            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Post Announcement", S.success, "📣", "static:announce:post", self._on_announce),
             ),
@@ -179,16 +176,23 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 "and manually for special events (bingo, tile race, etc.).\n"
                 "**Setup:** configure the leaderboard channel in `/admin` → Channels, then click **Post Leaderboard**."
             ),
-            SEP_SM,
             discord.ui.ActionRow(
                 _btn("Award Points",      S.success,   "🏅", "static:lb:award",   self._on_lb_award),
                 _btn("Post Leaderboard",  S.secondary, "📤", "static:lb:post",    self._on_lb_post),
                 _btn("Point History",     S.secondary, "📋", "static:lb:history", self._on_lb_history),
             ),
+            SEP_LG,
 
-            # ── Help ──────────────────────────────────────────────────────────
+            # ── Members ───────────────────────────────────────────────────────
+            discord.ui.TextDisplay(
+                "## 👥 Members\n"
+                "See who has earned a new rank, who has gone quiet, and link members to their RSN."
+            ),
             discord.ui.ActionRow(
-                _btn("Help", S.secondary, "❓", "static:panel:help", self._on_help),
+                _btn("Ranks Due",  S.success,   "⬆️", "static:members:ranks",    self._on_ranks_due),
+                _btn("Inactive",   S.secondary, "💤", "static:members:inactive", self._on_inactive),
+                _btn("Link RSN",   S.secondary, "🔗", "static:members:link",     self._on_link_rsn),
+                _btn("Help",       S.secondary, "❓", "static:panel:help",       self._on_help),
             ),
 
             accent_colour=GOLD,
@@ -330,6 +334,24 @@ class ClanManagementPanel(discord.ui.LayoutView):
             embed.add_field(name=rsn, value=f"{total} pts · {wins} win{'s' if wins != 1 else ''}", inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
+    # ── Member callbacks ──────────────────────────────────────────────────────
+
+    async def _on_ranks_due(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
+        await interaction.client.get_cog("Members").show_ranks_due(interaction)
+
+    async def _on_inactive(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
+        await interaction.client.get_cog("Members").show_inactive(interaction)
+
+    async def _on_link_rsn(self, interaction: discord.Interaction):
+        if not await _is_mod(interaction):
+            return await _deny(interaction)
+        from bot.cogs.members import StaffLinkView
+        await interaction.response.send_message("Who do you want to link?", view=StaffLinkView(), ephemeral=True)
+
     async def _on_help(self, interaction: discord.Interaction):
         embeds = [
             discord.Embed(
@@ -355,7 +377,8 @@ class ClanManagementPanel(discord.ui.LayoutView):
                 name="🏆 Competitions",
                 value=(
                     "**Pick BotW / Pick SotW** — choose a boss or skill manually; confirm and optionally set custom dates. "
-                    "The weekly rotation runs automatically every Monday at midnight UTC.\n"
+                    "Members vote on next week's boss or skill from Thursday 18:00 to Sunday 20:00 UTC. The winner is "
+                    "previewed for staff, then starts Monday at midnight UTC. With no votes, the normal rotation runs.\n"
                     "**Results** — fetch current standings from WOM and optionally post publicly.\n"
                     "**WOM Competitions** — view active WOM competitions for your group.\n"
                     "Minimum to qualify for points: 30 kc (boss) · 10 kc (raid) · 100k XP (skill)."
@@ -388,6 +411,16 @@ class ClanManagementPanel(discord.ui.LayoutView):
                     "**Point History** — shows the top 15 players by total points.\n"
                     "Slash: `/points add` · `/points remove` · `/points history` · `/points refresh`\n"
                     "Points awarded automatically: 🥇 10 · 🥈 6 · 🥉 3 per weekly BotW/SotW."
+                ),
+                inline=False,
+            ).add_field(
+                name="👥 Members",
+                value=(
+                    "**Ranks Due** — members whose time in the clan has earned a higher rank; select and promote.\n"
+                    "**Inactive** — members with no recent WOM gains, with a CSV download.\n"
+                    "**Link RSN** — connect a member to their RSN. Most are matched automatically by nickname, "
+                    "and members can link themselves from the leaderboard.\n"
+                    "Approving an application links the RSN and adds it to the WOM group."
                 ),
                 inline=False,
             ).add_field(
@@ -555,6 +588,30 @@ class Panel(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         bot.add_view(ClanManagementPanel())
+        self._synced = False
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        """Edit the live panel in place once per start, so new buttons show without a repost."""
+        if self._synced:
+            return
+        self._synced = True
+        async with self.bot.db.execute(
+            "SELECT panel_channel_id, panel_header_message_id FROM guild_config WHERE panel_header_message_id IS NOT NULL"
+        ) as cur:
+            rows = await cur.fetchall()
+        for ch_id, msg_id in rows:
+            channel = self.bot.get_channel(ch_id)
+            if not channel:
+                continue
+            has_logo = LOGO_PATH.exists()
+            try:
+                await channel.get_partial_message(msg_id).edit(
+                    view=ClanManagementPanel(logo_url="attachment://clan_logo.png" if has_logo else None),
+                    attachments=[discord.File(str(LOGO_PATH), filename="clan_logo.png")] if has_logo else [],
+                )
+            except discord.HTTPException as e:
+                log.warning("Could not update the control panel message: %s", e)
 
     @app_commands.command(name="announce", description="Post a clan announcement")
     @is_mod()

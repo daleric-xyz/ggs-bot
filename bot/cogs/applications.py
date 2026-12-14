@@ -10,6 +10,7 @@ from discord.ext import commands
 
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
+from bot.utils.rsn import set_link, valid_rsn
 
 log = logging.getLogger("ggs-bot")
 
@@ -157,6 +158,7 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
         self.started_at = started_at
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         now      = int(datetime.now(timezone.utc).timestamp())
         duration = now - self.started_at
         answers  = [self.q1.value.strip(), self.q2.value.strip(), self.q3.value.strip(),
@@ -189,7 +191,7 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
 
         log.info("Application submitted: user=%s rs_username=%s guild=%s duration=%ds",
                  interaction.user, answers[0], interaction.guild_id, duration)
-        await interaction.response.send_message(
+        await interaction.followup.send(
             embed=success("Your application has been submitted! Our team will review it and get back to you soon."),
             ephemeral=True,
         )
@@ -208,6 +210,29 @@ class _ApplicationModal(discord.ui.Modal, title="GGs Clan Application"):
 
 
 # ── Staff review view (persistent) ────────────────────────────────────────────
+
+async def _register_rsn(interaction: discord.Interaction, user_id: int, rsn: str) -> list[str]:
+    """Link an approved applicant's RSN and add it to the WOM group. Returns a line per step for staff."""
+    bot = interaction.client
+    if not valid_rsn(rsn):
+        return [f"⚠️ **{rsn}** isn't a valid RSN, so it wasn't linked or added to WOM. Use **Link RSN** on the control panel."]
+
+    holder = await set_link(bot.db, interaction.guild_id, user_id, rsn, "application")
+    lines  = [
+        f"⚠️ **{rsn}** is already linked to <@{holder}>, so it wasn't linked." if holder
+        else f"🔗 Linked to **{rsn}**."
+    ]
+    if not bot.wom:
+        return lines
+    try:
+        added = await bot.wom.add_member(rsn)
+        lines.append("📈 Added to the WOM group." if added else "📈 Already in the WOM group.")
+        log.info("WOM group: %s %s", rsn, "added" if added else "already a member")
+    except Exception as e:
+        log.error("Could not add %s to the WOM group: %s", rsn, e)
+        lines.append(f"⚠️ Couldn't add them to the WOM group — please add them by hand.\n`{e}`")
+    return lines
+
 
 class ApplicationReviewView(discord.ui.View):
     def __init__(self, app_id: int):
@@ -246,11 +271,16 @@ class ApplicationReviewView(discord.ui.View):
         answers = json.loads(answers_json)
         db      = interaction.client.db
 
-        await db.execute(
-            "UPDATE applications SET status = 'approved', reviewer_id = ? WHERE id = ?",
+        await interaction.response.defer()
+        async with db.execute(
+            "UPDATE applications SET status = 'approved', reviewer_id = ? WHERE id = ? AND status = 'pending'",
             (interaction.user.id, self.app_id),
-        )
+        ) as cur:
+            claimed = cur.rowcount
         await db.commit()
+        if not claimed:
+            await interaction.followup.send(embed=error("This application has already been reviewed."), ephemeral=True)
+            return
 
         async with db.execute(
             "SELECT non_member_role_id, member_role_id FROM guild_config WHERE guild_id = ?",
@@ -300,7 +330,15 @@ class ApplicationReviewView(discord.ui.View):
         embed = _review_embed(user, answers, submitted_at, duration, status="approved", reviewer=interaction.user)
         self._disable_all()
         log.info("Application approved: app_id=%s user=%s reviewer=%s", self.app_id, user_id, interaction.user)
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.edit_original_response(embed=embed, view=self)
+        await interaction.followup.send(
+            embed=discord.Embed(
+                title="✅ Application Approved",
+                description="\n".join(await _register_rsn(interaction, user_id, answers[0])),
+                colour=GOLD,
+            ),
+            ephemeral=True,
+        )
 
     async def _deny(self, interaction: discord.Interaction):
         if not await check_is_mod(interaction):
@@ -375,11 +413,15 @@ class _DenyConfirmView(discord.ui.View):
         user_id, answers_json, submitted_at, duration = row
         answers = json.loads(answers_json)
 
-        await db.execute(
-            "UPDATE applications SET status = 'denied', reviewer_id = ? WHERE id = ?",
+        async with db.execute(
+            "UPDATE applications SET status = 'denied', reviewer_id = ? WHERE id = ? AND status = 'pending'",
             (interaction.user.id, self.app_id),
-        )
+        ) as cur:
+            claimed = cur.rowcount
         await db.commit()
+        if not claimed:
+            await interaction.followup.send(embed=error("This application has already been reviewed."), ephemeral=True)
+            return
 
         member = interaction.guild.get_member(user_id)
         if member:

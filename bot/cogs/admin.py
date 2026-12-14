@@ -1,11 +1,11 @@
 """Admin panel — configure channels, roles, and integration settings."""
 from datetime import datetime, timezone
-from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.utils.backup import create_backup
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
 
@@ -414,9 +414,10 @@ class AdminPanel(discord.ui.View):
     @discord.ui.button(label="Backup DB", style=discord.ButtonStyle.secondary, emoji="💾", row=1)
     async def backup_db(self, interaction: discord.Interaction, _: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
-        db_path = Path(interaction.client.config.database_path)
-        if not db_path.exists():
-            await interaction.followup.send(embed=error("Database file not found."), ephemeral=True)
+        try:
+            db_path = await create_backup(interaction.client.config.database_path)
+        except Exception as e:
+            await interaction.followup.send(embed=error(f"Backup failed: {e}"), ephemeral=True)
             return
         now      = datetime.now(timezone.utc)
         filename = f"ggs-backup-{now.strftime('%Y%m%d-%H%M%S')}.db"

@@ -1,5 +1,6 @@
 """WiseOldMan API v2 client. Read endpoints need no auth; write endpoints use the group verification code."""
 import logging
+import time
 import aiohttp
 from datetime import datetime
 
@@ -14,6 +15,7 @@ class WOMClient:
         self.group_id          = group_id
         self.verification_code = verification_code
         self._session: aiohttp.ClientSession | None = None
+        self._cache: dict[str, tuple[float, object]] = {}
 
     async def _session_(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -23,6 +25,15 @@ class WOMClient:
     async def close(self) -> None:
         if self._session and not self._session.closed:
             await self._session.close()
+
+    async def cached(self, key: str, fetch, ttl: int = 300):
+        """Reuse a recent response — member-facing buttons would otherwise hit WOM's rate limit."""
+        hit = self._cache.get(key)
+        if hit and time.monotonic() - hit[0] < ttl:
+            return hit[1]
+        value = await fetch()
+        self._cache[key] = (time.monotonic(), value)
+        return value
 
     # ── Read endpoints (no auth) ──────────────────────────────────────────
 
@@ -125,6 +136,24 @@ class WOMClient:
             data = await r.json()
             # WOM v2 wraps the created competition under a "competition" key
             return data.get("competition", data)
+
+    async def add_member(self, username: str, role: str = "sapphire") -> bool:
+        """Add a player to the WOM group. Returns False if they were already in it."""
+        if not self.verification_code:
+            raise ValueError("WOM group verification code required to add members.")
+        s = await self._session_()
+        payload = {
+            "verificationCode": self.verification_code,
+            "members":          [{"username": username, "role": role}],
+        }
+        async with s.post(f"{BASE}/groups/{self.group_id}/members", json=payload) as r:
+            if r.ok:
+                self._cache.pop("group", None)
+                return True
+            body = await r.text()
+            if r.status == 400 and "already" in body.lower():
+                return False
+            raise ValueError(f"WOM {r.status}: {body[:200]}")
 
     async def delete_competition(self, competition_id: int, competition_code: str | None = None) -> None:
         if not self.verification_code and not competition_code:

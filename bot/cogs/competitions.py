@@ -16,6 +16,8 @@ from bot.utils.wiki import sprite
 log = logging.getLogger("ggs-bot")
 
 
+RESULTS_RETRY_FOR = timedelta(days=2)
+
 BOSSES: list[dict] = json.loads(Path("data/bosses.json").read_text())
 SKILLS: list[dict] = json.loads(Path("data/skills.json").read_text())
 
@@ -41,10 +43,10 @@ def _next_monday_midnight() -> datetime:
     return (now + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-async def _pick_from_pool(
-    db, guild_id: int, pool_type: str, items: list[dict], exclude: str | None = None
-) -> dict:
-    """Return a random never-used item if any remain, else the least-recently-used one."""
+async def _pick_many(
+    db, guild_id: int, pool_type: str, items: list[dict], count: int, exclude: str | None = None
+) -> list[dict]:
+    """Return up to `count` items — random never-used ones first, then least-recently-used."""
     # Ensure every item for this pool has a row — otherwise items that have never been
     # picked, excluded, or marked used are invisible to the WHERE excluded = 0 filter below,
     # which can leave a single already-used item as the only candidate forever.
@@ -62,14 +64,60 @@ async def _pick_from_pool(
           AND (? IS NULL OR item_name != ?)
         ORDER BY (last_used_at IS NOT NULL),
                  CASE WHEN last_used_at IS NULL THEN RANDOM() ELSE last_used_at END
-        LIMIT 1
         """,
         (guild_id, pool_type, exclude, exclude),
     ) as cur:
-        row = await cur.fetchone()
+        rows = await cur.fetchall()
 
     item_map = _BOSS_MAP if pool_type == "boss" else _SKILL_MAP
-    return item_map.get(row[0], items[0]) if row else items[0]
+    return [item_map[name] for (name,) in rows if name in item_map][:count]
+
+
+async def _pick_from_pool(
+    db, guild_id: int, pool_type: str, items: list[dict], exclude: str | None = None
+) -> dict:
+    """Return a random never-used item if any remain, else the least-recently-used one."""
+    picked = await _pick_many(db, guild_id, pool_type, items, 1, exclude)
+    return picked[0] if picked else items[0]
+
+
+async def _next_rotation_type(db, guild_id: int) -> str:
+    """BotW and SotW alternate — return whichever type didn't run last."""
+    async with db.execute(
+        "SELECT event_type FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') ORDER BY created_at DESC LIMIT 1",
+        (guild_id,),
+    ) as cur:
+        last = await cur.fetchone()
+    return "sotw" if (last and last[0] == "botw") else "botw"
+
+
+def _resolve_item(comp_type: str | None, name: str | None) -> tuple[str, dict] | None:
+    item = (_SKILL_MAP if comp_type == "sotw" else _BOSS_MAP).get(name)
+    return (comp_type, item) if comp_type and item else None
+
+
+def _resolve_override(override: str | None) -> tuple[str, dict] | None:
+    """Parse a stored 'botw:Zulrah' style override. Returns None if unset or no longer valid."""
+    if not override:
+        return None
+    if ":" in override:
+        return _resolve_item(*override.split(":", 1))
+    return _resolve_item("botw", override) or _resolve_item("sotw", override)
+
+
+async def _choose_next(bot: commands.Bot, guild: discord.Guild) -> tuple[str, dict, int]:
+    """Decide the next competition: the member vote's winner, else the normal rotation.
+
+    Returns (comp_type, item, votes) — votes is 0 when the rotation decided.
+    """
+    from bot.cogs.comp_vote import ballot_winner
+    winner = await ballot_winner(bot, guild)
+    if winner:
+        return winner
+    comp_type = await _next_rotation_type(bot.db, guild.id)
+    is_skill  = comp_type == "sotw"
+    item = await _pick_from_pool(bot.db, guild.id, "skill" if is_skill else "boss", SKILLS if is_skill else BOSSES)
+    return comp_type, item, 0
 
 
 async def _check_recent_use(
@@ -110,7 +158,7 @@ async def _run_competition(
 ) -> tuple[str | None, bool]:
     """Start a competition.
 
-    Returns (wom_error, skipped). skipped=True means an active competition of this
+    Returns (wom_error, skipped). skipped=True means an overlapping competition of this
     type already existed and force=False, so nothing was created — checked up front,
     before any WOM/Discord/channel side effects, so a skip never leaves orphaned state.
     Pass force=True to start anyway (e.g. running two BotWs concurrently on purpose).
@@ -119,10 +167,11 @@ async def _run_competition(
     wom = getattr(bot, "wom", None)
 
     if not force:
-        now_ts = int(datetime.now(timezone.utc).timestamp())
+        # Compare against the new competition's own dates, not the current time: last week's
+        # ends at 00:05, the same moment this week's starts, and the scheduler runs at 00:00.
         async with db.execute(
-            "SELECT id FROM events WHERE guild_id = ? AND event_type = ? AND end_time > ?",
-            (guild.id, comp_type, now_ts),
+            "SELECT id FROM events WHERE guild_id = ? AND event_type = ? AND end_time > ? AND start_time < ?",
+            (guild.id, comp_type, int(start.timestamp()), int(end.timestamp())),
         ) as cur:
             if await cur.fetchone():
                 log.warning("_run_competition: skipping %s — active competition already exists (guild=%s)", comp_type.upper(), guild.id)
@@ -803,6 +852,43 @@ async def _show_wom_competitions(interaction: discord.Interaction) -> None:
 
 # ── Automated results posting ──────────────────────────────────────────────────
 
+_RAID_METRICS = {
+    "chambers_of_xeric", "chambers_of_xeric_challenge_mode",
+    "theatre_of_blood", "theatre_of_blood_hard_mode",
+    "tombs_of_amascut", "tombs_of_amascut_expert",
+}
+
+
+def _weekly_awards(comp_type: str, item: dict, participants: list[dict]) -> list[tuple[str, int, int]]:
+    """(rsn, placement, points) for everyone who met the threshold — top 3 get placement points, others 1."""
+    from bot.cogs.leaderboard import WEEKLY_POINTS, PARTICIPATION_POINTS
+    if comp_type == "sotw":
+        min_gain = 100_000
+    elif item.get("wom_metric") in _RAID_METRICS:
+        min_gain = 10
+    else:
+        min_gain = 30
+    return [
+        (p["username"], place, WEEKLY_POINTS.get(place, PARTICIPATION_POINTS))
+        for place, p in enumerate(participants, 1)
+        if p.get("gained", 0) >= min_gain
+    ]
+
+
+async def _alert_staff(bot: commands.Bot, guild: discord.Guild, message: str) -> None:
+    """Post a problem to the competition review channel, if one is configured."""
+    async with bot.db.execute(
+        "SELECT comp_review_channel_id FROM guild_config WHERE guild_id = ?", (guild.id,)
+    ) as cur:
+        row = await cur.fetchone()
+    channel = guild.get_channel(row[0]) if row and row[0] else None
+    if channel:
+        try:
+            await channel.send(embed=error(message))
+        except discord.HTTPException as e:
+            log.error("Could not post staff alert: %s", e)
+
+
 async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
                         comp_type: str, item_name: str, wom_id: int | None) -> None:
     """Fetch final standings from WOM and post the results container to the events channel."""
@@ -821,13 +907,18 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
     end_dt   = datetime.fromtimestamp(times[1], tz=timezone.utc) if times else None
 
     participants: list = []
+    fetch_error: str | None = None
     if wom_id:
-        if wom:
-            try:
-                participants = await wom.get_competition_standings(wom_id)
-                log.info("WOM standings fetched for competition %s: %d participants", wom_id, len(participants))
-            except Exception as e:
-                log.error("Failed to fetch WOM standings for competition %s: %s", wom_id, e)
+        try:
+            if not wom:
+                raise RuntimeError("WOM is not configured")
+            participants = await wom.get_competition_standings(wom_id)
+            if not participants:
+                raise RuntimeError("WOM returned no participants")
+            log.info("WOM standings fetched for competition %s: %d participants", wom_id, len(participants))
+        except Exception as e:
+            fetch_error = str(e) or type(e).__name__
+            log.error("Failed to fetch WOM standings for competition %s: %s", wom_id, fetch_error)
     elif wom and item.get("wom_metric") and start_dt and end_dt:
         # No competition was created — fall back to querying group gains directly
         log.warning("_post_results: no WOM comp for event %s — falling back to group gained (%s)", event_id, item["wom_metric"])
@@ -835,9 +926,25 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
             participants = await wom.get_group_gained(item["wom_metric"], start_dt, end_dt)
             log.info("Group gained fallback: %d participants with gains for event %s", len(participants), event_id)
         except Exception as e:
-            log.error("Group gained fallback failed for event %s: %s", event_id, e)
+            fetch_error = str(e) or type(e).__name__
+            log.error("Group gained fallback failed for event %s: %s", event_id, fetch_error)
     else:
         log.error("_post_results: no WOM comp and no fallback available for event %s", event_id)
+
+    # Don't post empty results or lose points over a WOM outage — results_loop tries again
+    # every 30 minutes. After two days, give up and tell staff instead.
+    if fetch_error:
+        if end_dt and datetime.now(timezone.utc) - end_dt < RESULTS_RETRY_FOR:
+            log.warning("_post_results: will retry event %s (%s)", event_id, item_name)
+            return
+        await db.execute("UPDATE events SET results_posted = 1 WHERE id = ?", (event_id,))
+        await db.commit()
+        await _alert_staff(
+            bot, guild,
+            f"**Couldn't load results** for **{item_name}** after two days of trying, so no results "
+            f"were posted and no points were awarded.\n\nError: `{fetch_error}`",
+        )
+        return
 
     wom_comp_url  = wom.competition_url(wom_id) if (wom and wom_id) else None
     wom_group_url = wom.group_url() if wom else None
@@ -855,6 +962,19 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
                 comp_type, item, participants, wom_comp_url, wom_group_url, temple_url
             ))
 
+    # Points and the results_posted flag go in one transaction, before anything else that can fail
+    event_label = f"{'BotW' if comp_type == 'botw' else 'SotW'} — {item_name}"
+    awards      = _weekly_awards(comp_type, item, participants)
+    await db.executemany(
+        "INSERT INTO point_awards (guild_id, rsn, event_name, event_type, placement, points) "
+        "VALUES (?, ?, ?, 'weekly', ?, ?)",
+        [(guild.id, rsn, event_label, placement, pts) for rsn, placement, pts in awards],
+    )
+    await db.execute("UPDATE events SET results_posted = 1 WHERE id = ?", (event_id,))
+    await db.commit()
+    log.info("Results posted for %s event %s (%s) — %d participants, %d awarded points",
+             comp_type.upper(), event_id, item_name, len(participants), len(awards))
+
     # End the Discord scheduled event so it's removed from the events board
     async with db.execute(
         "SELECT discord_event_id FROM events WHERE id = ?", (event_id,)
@@ -870,45 +990,13 @@ async def _post_results(bot: commands.Bot, guild: discord.Guild, event_id: int,
             except Exception as e:
                 log.warning("Could not delete Discord event %s: %s", row[0], e)
 
-    await db.execute("UPDATE events SET results_posted = 1 WHERE id = ?", (event_id,))
-    await db.commit()
-    log.info("Results posted for %s event %s (%s) — %d participants", comp_type.upper(), event_id, item_name, len(participants))
-
     # Refresh events board to remove the ended competition
     events_cog = bot.get_cog("Events")
     if events_cog:
         await events_cog.refresh_board(guild)
 
-    # Auto-award leaderboard points — top 3 get placement points, all others who met threshold get 1pt
-    from bot.cogs.leaderboard import _award_points, _refresh_leaderboard, WEEKLY_POINTS, PARTICIPATION_POINTS
-    event_label = f"{'BotW' if comp_type == 'botw' else 'SotW'} — {item_name}"
-
-    _RAID_METRICS = {
-        "chambers_of_xeric", "chambers_of_xeric_challenge_mode",
-        "theatre_of_blood", "theatre_of_blood_hard_mode",
-        "tombs_of_amascut", "tombs_of_amascut_expert",
-    }
-    if comp_type == "sotw":
-        min_gain = 100_000
-    elif item.get("wom_metric") in _RAID_METRICS:
-        min_gain = 10
-    else:
-        min_gain = 30
-
-    awarded = False
-    for i, p in enumerate(participants):
-        gained = p.get("gained", 0)
-        if gained < min_gain:
-            continue
-        placement = i + 1
-        if placement <= 3:
-            pts = WEEKLY_POINTS.get(placement)
-        else:
-            pts = PARTICIPATION_POINTS
-        if pts:
-            await _award_points(db, guild.id, p["username"], event_label, "weekly", placement, pts, None)
-            awarded = True
-    if awarded:
+    if awards:
+        from bot.cogs.leaderboard import _refresh_leaderboard
         await _refresh_leaderboard(bot, guild)
 
 
@@ -1114,80 +1202,55 @@ class Competitions(commands.Cog):
             if not guild:
                 continue
 
-            # Check skip / override flags set by the Sunday preview flow
             async with db.execute(
-                "SELECT comp_next_skip, comp_next_override, comp_pending_message_id, comp_review_channel_id FROM guild_config WHERE guild_id = ?", (guild_id,)
+                "SELECT comp_next_skip, comp_next_override, comp_pending_message_id, comp_review_channel_id, "
+                "comp_pending_comp_type, comp_pending_item FROM guild_config WHERE guild_id = ?",
+                (guild_id,),
             ) as cur:
-                flags = await cur.fetchone()
+                skip, override, pending_id, review_ch, pending_type, pending_item = await cur.fetchone()
 
-            skip       = flags[0] if flags else 0
-            override   = flags[1] if flags else None
-            pending_id = flags[2] if flags else None
-            review_ch  = flags[3] if flags else None
+            # Everything set up for this week is consumed now, whichever path is taken below
+            await db.execute(
+                "UPDATE guild_config SET comp_next_skip = 0, comp_next_override = NULL, "
+                "comp_pending_message_id = NULL, comp_pending_comp_type = NULL, comp_pending_item = NULL "
+                "WHERE guild_id = ?",
+                (guild_id,),
+            )
+            await db.commit()
 
             # Clean up the Sunday preview message if it wasn't actioned
-            if pending_id and review_ch:
-                channel = guild.get_channel(review_ch)
-                if channel:
-                    try:
-                        msg = await channel.fetch_message(pending_id)
-                        await msg.delete()
-                    except (discord.NotFound, discord.HTTPException):
-                        pass
-                await db.execute(
-                    "UPDATE guild_config SET comp_pending_message_id = NULL, comp_pending_comp_type = NULL, comp_pending_item = NULL WHERE guild_id = ?",
-                    (guild_id,),
-                )
-                await db.commit()
+            channel = guild.get_channel(review_ch) if review_ch else None
+            if pending_id and channel:
+                try:
+                    await channel.get_partial_message(pending_id).delete()
+                except discord.HTTPException:
+                    pass
 
             if skip:
                 log.info("weekly_scheduler: skipping guild %s (comp_next_skip set)", guild_id)
-                await db.execute("UPDATE guild_config SET comp_next_skip = 0 WHERE guild_id = ?", (guild_id,))
-                await db.commit()
                 continue
 
-            # Determine which type to run this week based on what ran last
-            async with db.execute(
-                "SELECT event_type FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') ORDER BY created_at DESC LIMIT 1",
-                (guild_id,),
-            ) as cur:
-                last = await cur.fetchone()
-
-            comp_type = "sotw" if (last and last[0] == "botw") else "botw"
-            pool_type = "skill" if comp_type == "sotw" else "boss"
-            items     = SKILLS if comp_type == "sotw" else BOSSES
-            item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
-
-            if override:
-                if ":" in override:
-                    o_type, o_name = override.split(":", 1)
-                    comp_type = o_type
-                    pool_type = "skill" if comp_type == "sotw" else "boss"
-                    items     = SKILLS if comp_type == "sotw" else BOSSES
-                    item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
-                    item      = item_map.get(o_name) or await _pick_from_pool(db, guild_id, pool_type, items)
-                else:
-                    item = item_map.get(override) or await _pick_from_pool(db, guild_id, pool_type, items)
-                log.info("weekly_scheduler: using override '%s' for %s (guild=%s)", override, comp_type.upper(), guild_id)
-                await db.execute("UPDATE guild_config SET comp_next_override = NULL WHERE guild_id = ?", (guild_id,))
-                await db.commit()
-            else:
-                item = await _pick_from_pool(db, guild_id, pool_type, items)
+            # Staff's choice first, then whatever the preview showed, then the vote / rotation
+            chosen = _resolve_override(override) or _resolve_item(pending_type, pending_item)
+            comp_type, item = chosen or (await _choose_next(self.bot, guild))[:2]
 
             log.info("weekly_scheduler: %s → %s (guild=%s)", comp_type.upper(), item["name"], guild_id)
-            wom_error, _ = await _run_competition(self.bot, guild, comp_type, item, start, end)
-            if wom_error and review_ch:
-                ch = guild.get_channel(review_ch)
-                if ch:
-                    label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
-                    await ch.send(
-                        embed=error(
-                            f"**WOM competition creation failed** for {label} — **{item['name']}**.\n\n"
-                            f"The competition has been posted without WOM tracking. "
-                            f"Please create the competition manually on WOM and update the event.\n\n"
-                            f"Error: `{wom_error}`"
-                        )
-                    )
+            label = "Boss of the Week" if comp_type == "botw" else "Skill of the Week"
+            wom_error, skipped = await _run_competition(self.bot, guild, comp_type, item, start, end)
+            if skipped:
+                await _alert_staff(
+                    self.bot, guild,
+                    f"**{label} — {item['name']}** didn't start because another {label} is still running. "
+                    "Use the control panel to start it manually if you want both.",
+                )
+            elif wom_error:
+                await _alert_staff(
+                    self.bot, guild,
+                    f"**WOM competition creation failed** for {label} — **{item['name']}**.\n\n"
+                    f"The competition has been posted without WOM tracking. "
+                    f"Please create the competition manually on WOM and update the event.\n\n"
+                    f"Error: `{wom_error}`",
+                )
 
     @tasks.loop(time=dt_time(20, 0, tzinfo=timezone.utc))
     async def sunday_preview(self):
@@ -1215,40 +1278,15 @@ class Competitions(commands.Cog):
                 continue
 
             async with db.execute(
-                "SELECT event_type FROM events WHERE guild_id = ? AND event_type IN ('botw','sotw') ORDER BY created_at DESC LIMIT 1",
-                (guild_id,),
-            ) as cur:
-                last = await cur.fetchone()
-            comp_type = "sotw" if (last and last[0] == "botw") else "botw"
-
-            async with db.execute(
                 "SELECT comp_next_override FROM guild_config WHERE guild_id = ?", (guild_id,)
             ) as cur:
                 cfg = await cur.fetchone()
-            override = cfg[0] if cfg else None
 
-            items     = SKILLS if comp_type == "sotw" else BOSSES
-            item_map  = _SKILL_MAP if comp_type == "sotw" else _BOSS_MAP
-            pool_type = "skill" if comp_type == "sotw" else "boss"
-
+            # Always settle the vote, even if staff have already locked something else in
+            comp_type, item, votes = await _choose_next(self.bot, guild)
+            override = _resolve_override(cfg[0] if cfg else None)
             if override:
-                if ":" in override:
-                    o_type, o_name = override.split(":", 1)
-                    o_map = _SKILL_MAP if o_type == "sotw" else _BOSS_MAP
-                    if o_name in o_map:
-                        comp_type = o_type
-                        items     = SKILLS if comp_type == "sotw" else BOSSES
-                        item_map  = o_map
-                        pool_type = "skill" if comp_type == "sotw" else "boss"
-                        item = o_map[o_name]
-                    else:
-                        item = await _pick_from_pool(db, guild_id, pool_type, items)
-                elif override in item_map:
-                    item = item_map[override]
-                else:
-                    item = await _pick_from_pool(db, guild_id, pool_type, items)
-            else:
-                item = await _pick_from_pool(db, guild_id, pool_type, items)
+                (comp_type, item), votes = override, 0
 
             pings = []
             if mod_role_id:
@@ -1262,10 +1300,11 @@ class Competitions(commands.Cog):
             embed = discord.Embed(
                 title=f"{icon} Upcoming {label} — Review Required",
                 description=(
-                    f"**{item['name']}** is scheduled for next week's {label}.\n\n"
+                    f"**{item['name']}** is scheduled for next week's {label}.\n"
+                    + (f"🗳️ Chosen by member vote ({votes} vote{'s' if votes != 1 else ''}).\n\n" if votes else "\n") +
                     f"📅 Starts: {discord.utils.format_dt(start, 'F')}\n"
                     f"🏁 Ends: {discord.utils.format_dt(end, 'F')}\n\n"
-                    "Please approve, amend, or cancel before Monday."
+                    "This runs on Monday unless you amend or cancel it."
                 ),
                 colour=item.get("colour", GOLD),
             )

@@ -9,6 +9,7 @@ from discord.ext import commands
 from bot.utils.checks import is_mod, check_is_mod
 from bot.utils.embeds import GOLD, error, success
 from bot.utils.coffer import parse_amount, parse_signed_amount, format_gp
+from bot.utils.rsn import get_link
 from bot.utils.containers import (
     coffer_donate_container,
     coffer_panel_container,
@@ -400,7 +401,9 @@ class Coffer(commands.Cog):
         action = parts[1]
 
         if action == "donate":
-            await interaction.response.send_modal(DonateModal())
+            modal             = DonateModal()
+            modal.rsn.default = await get_link(self.bot.db, interaction.guild_id, interaction.user.id)
+            await interaction.response.send_modal(modal)
         elif action == "empty":
             if await self._require_mod(interaction):
                 await interaction.response.send_modal(_EmptyModal())
@@ -460,10 +463,16 @@ class Coffer(commands.Cog):
 
         await interaction.response.defer()
 
-        await db.execute(
-            "UPDATE coffer_transactions SET status = 'approved', handled_by = ?, handled_at = unixepoch() WHERE id = ?",
+        # The status check makes this the single point of truth if two staff click at once
+        async with db.execute(
+            "UPDATE coffer_transactions SET status = 'approved', handled_by = ?, handled_at = unixepoch() "
+            "WHERE id = ? AND status = 'pending'",
             (interaction.user.id, txn_id),
-        )
+        ) as cur:
+            claimed = cur.rowcount
+        if not claimed:
+            await interaction.followup.send(embed=error("This donation has already been reviewed."), ephemeral=True)
+            return
         await db.execute(
             "INSERT INTO coffer_state (guild_id, balance) VALUES (?, ?) "
             "ON CONFLICT(guild_id) DO UPDATE SET balance = balance + ?",
@@ -510,10 +519,15 @@ class Coffer(commands.Cog):
             return
         _, user_id, rsn, amount, _, log_message_id, proof_filename = row
 
-        await db.execute(
-            "UPDATE coffer_transactions SET status = 'denied', reason = ?, handled_by = ?, handled_at = unixepoch() WHERE id = ?",
+        async with db.execute(
+            "UPDATE coffer_transactions SET status = 'denied', reason = ?, handled_by = ?, handled_at = unixepoch() "
+            "WHERE id = ? AND status = 'pending'",
             (reason, interaction.user.id, txn_id),
-        )
+        ) as cur:
+            claimed = cur.rowcount
+        if not claimed:
+            await interaction.followup.send(embed=error("This donation has already been reviewed."), ephemeral=True)
+            return
         await db.commit()
 
         donor = interaction.guild.get_member(user_id)

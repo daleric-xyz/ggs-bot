@@ -13,6 +13,7 @@ from discord.http import Route
 
 from bot.utils.checks import is_mod
 from bot.utils.embeds import GOLD, error, success
+from bot.utils.rsn import get_link
 from bot.utils.containers import EventsBoardView, events_board_container, event_announce_container, rich_event_container
 
 LOGO_PATH = Path("assets/clan_logo.png")
@@ -651,12 +652,15 @@ class Events(commands.Cog):
         )
         await interaction.response.send_message(embed=embed, view=EventsPanel(), ephemeral=True)
 
-    @app_commands.command(name="event_cancel", description="Cancel a scheduled event by ID")
+    @app_commands.command(name="event_cancel", description="Cancel an event and remove its announcement")
+    @app_commands.describe(event_id="Event to cancel")
     @is_mod()
     async def event_cancel(self, interaction: discord.Interaction, event_id: int):
         db = interaction.client.db
         async with db.execute(
-            "SELECT title, discord_event_id FROM events WHERE id = ? AND guild_id = ?",
+            "SELECT e.title, e.discord_event_id, e.announcement_message_id, e.wom_competition_id, e.end_time, "
+            "g.events_channel_id FROM events e LEFT JOIN guild_config g ON g.guild_id = e.guild_id "
+            "WHERE e.id = ? AND e.guild_id = ?",
             (event_id, interaction.guild_id),
         ) as cur:
             row = await cur.fetchone()
@@ -665,22 +669,59 @@ class Events(commands.Cog):
             await interaction.response.send_message(embed=error("Event not found."), ephemeral=True)
             return
 
-        title, discord_event_id = row
+        title, discord_event_id, message_id, wom_id, end_time, channel_id = row
+        if end_time <= datetime.now(timezone.utc).timestamp():
+            await interaction.response.send_message(
+                embed=error(f"**{title}** has already ended, so there's nothing to cancel."), ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        problems = []
 
         if discord_event_id:
             try:
-                disc_event = await interaction.guild.fetch_scheduled_event(discord_event_id)
-                await disc_event.cancel()
+                await (await interaction.guild.fetch_scheduled_event(discord_event_id)).delete()
             except discord.NotFound:
                 pass
+            except discord.HTTPException as e:
+                problems.append(f"Discord event: {e}")
+
+        channel = interaction.guild.get_channel(channel_id) if channel_id else None
+        if message_id and channel:
+            try:
+                await channel.get_partial_message(message_id).delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as e:
+                problems.append(f"Announcement: {e}")
+
+        if wom_id and interaction.client.wom:
+            try:
+                await interaction.client.wom.delete_competition(wom_id)
+            except Exception as e:
+                problems.append(f"WOM competition #{wom_id}: {e}")
 
         await db.execute("DELETE FROM events WHERE id = ?", (event_id,))
         await db.commit()
+        log.info("Event cancelled: '%s' (id=%s) by %s", title, event_id, interaction.user)
 
         await self.refresh_board(interaction.guild)
-        await interaction.response.send_message(
-            embed=success(f"Event **{title}** cancelled."), ephemeral=True
-        )
+        msg = f"Event **{title}** cancelled."
+        if problems:
+            msg += "\n\n⚠️ Remove these by hand:\n" + "\n".join(f"• {p}" for p in problems)
+        await interaction.followup.send(embed=success(msg), ephemeral=True)
+
+    @event_cancel.autocomplete("event_id")
+    async def _event_cancel_autocomplete(self, interaction: discord.Interaction, current: str):
+        async with interaction.client.db.execute(
+            "SELECT id, title FROM events WHERE guild_id = ? AND end_time > unixepoch() ORDER BY start_time",
+            (interaction.guild_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [
+            app_commands.Choice(name=title[:100], value=eid)
+            for eid, title in rows if current.lower() in title.lower()
+        ][:25]
 
     @app_commands.command(name="event_edit", description="Edit an event's start/end time")
     @is_mod()
@@ -803,7 +844,9 @@ class Events(commands.Cog):
                 embed=embed, view=_SignupManageView(event_id, rsn, playtime), ephemeral=True
             )
         else:
-            await interaction.response.send_modal(SignupModal(event_id))
+            modal             = SignupModal(event_id)
+            modal.rsn.default = await get_link(db, interaction.guild_id, interaction.user.id)
+            await interaction.response.send_modal(modal)
 
     async def _handle_withdraw(self, interaction: discord.Interaction, event_id: int) -> None:
         db = self.bot.db

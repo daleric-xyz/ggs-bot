@@ -54,6 +54,11 @@ def _leaderboard_container(rows: list[tuple]) -> discord.ui.LayoutView:
         discord.ui.TextDisplay(f"## 🏅 GGs Clan Leaderboard\n\n{body}"),
         discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
         discord.ui.TextDisplay(f"-# Last updated {discord.utils.format_dt(now, 'R')}"),
+        discord.ui.ActionRow(
+            discord.ui.Button(label="Standings", style=discord.ButtonStyle.primary,   emoji="📊", custom_id="member:standings"),
+            discord.ui.Button(label="My Points", style=discord.ButtonStyle.primary,   emoji="🏅", custom_id="member:points"),
+            discord.ui.Button(label="Link RSN",  style=discord.ButtonStyle.secondary, emoji="🔗", custom_id="member:link"),
+        ),
         accent_colour=GOLD,
     ))
     return view
@@ -201,6 +206,28 @@ class AddPointsModal(discord.ui.Modal, title="Add Points"):
 class Leaderboard(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._synced = False
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        """Edit the live leaderboard in place once per start, so layout changes show without a repost."""
+        if self._synced:
+            return
+        self._synced = True
+        async with self.bot.db.execute(
+            "SELECT guild_id, leaderboard_channel_id, leaderboard_message_id FROM guild_config "
+            "WHERE leaderboard_channel_id IS NOT NULL AND leaderboard_message_id IS NOT NULL"
+        ) as cur:
+            rows = await cur.fetchall()
+        for guild_id, ch_id, msg_id in rows:
+            channel = self.bot.get_channel(ch_id)
+            if channel:
+                try:
+                    await channel.get_partial_message(msg_id).edit(
+                        view=_leaderboard_container(await _get_leaderboard(self.bot.db, guild_id))
+                    )
+                except discord.HTTPException as e:
+                    log.warning("Could not update the leaderboard message: %s", e)
 
     points = app_commands.Group(name="points", description="Manage clan points")
 

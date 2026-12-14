@@ -262,13 +262,18 @@ class Polls(commands.Cog):
 
         for poll_id, channel_id, message_id, question, options_json in rows:
             channel = self.bot.get_channel(channel_id)
-            if channel and message_id:
-                try:
-                    msg = await channel.fetch_message(message_id)
-                    await _close_poll(db, poll_id, msg)
-                except discord.NotFound:
-                    await db.execute("UPDATE polls SET is_closed = 1 WHERE id = ?", (poll_id,))
-                    await db.commit()
+            try:
+                if channel and message_id:
+                    await _close_poll(db, poll_id, await channel.fetch_message(message_id))
+                    continue
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as e:
+                log.warning("Could not close poll %s, will retry: %s", poll_id, e)
+                continue
+            # The message or channel is gone, so there's nothing to update — just close the record
+            await db.execute("UPDATE polls SET is_closed = 1 WHERE id = ?", (poll_id,))
+            await db.commit()
 
     @auto_close_loop.before_loop
     async def before_loop(self):

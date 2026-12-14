@@ -181,6 +181,36 @@ CREATE TABLE IF NOT EXISTS tickets (
     welcome_message_id  INTEGER,
     controls_message_id INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS rsn_links (
+    guild_id  INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    rsn       TEXT    NOT NULL,
+    rsn_key   TEXT    NOT NULL,
+    source    TEXT    NOT NULL,
+    linked_at INTEGER DEFAULT (unixepoch()),
+    PRIMARY KEY (guild_id, user_id),
+    UNIQUE (guild_id, rsn_key)
+);
+
+CREATE TABLE IF NOT EXISTS comp_ballots (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    message_id INTEGER,
+    options    TEXT    NOT NULL,
+    closes_at  INTEGER NOT NULL,
+    is_closed  INTEGER DEFAULT 0,
+    winner     TEXT,
+    UNIQUE (guild_id, closes_at)
+);
+
+CREATE TABLE IF NOT EXISTS comp_ballot_votes (
+    ballot_id    INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    option_index INTEGER NOT NULL,
+    PRIMARY KEY (ballot_id, user_id)
+);
 """
 
 # Applied once to existing databases — silently skipped if the column already exists.

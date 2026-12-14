@@ -81,6 +81,9 @@ def competition_container(
             discord.ui.Separator(spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay(links),
         ]
+    children.append(discord.ui.ActionRow(discord.ui.Button(
+        label="Standings", style=discord.ButtonStyle.secondary, emoji="📊", custom_id="member:standings",
+    )))
 
     view.add_item(discord.ui.Container(*children, accent_colour=colour))
     return view
@@ -101,6 +104,7 @@ def results_container(
     colour = item.get("colour", GOLD)
 
     medals = ["🥇", "🥈", "🥉"]
+    participants = [p for p in participants if p.get("gained", 0) > 0]
     if participants:
         lines = []
         for i, p in enumerate(participants[:10]):

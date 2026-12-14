@@ -26,6 +26,9 @@ COGS = [
     "bot.cogs.misc",
     "bot.cogs.info_panel",
     "bot.cogs.coffer",
+    "bot.cogs.members",
+    "bot.cogs.comp_vote",
+    "bot.cogs.maintenance",
 ]
 
 
@@ -41,6 +44,8 @@ class GGSBot(commands.Bot):
             intents=intents,
             help_command=None,
         )
+        # Bot has no on_app_command_error event — the handler must be attached to the tree
+        self.tree.error(self.on_app_command_error)
         self.db = None
         self.wom: WOMClient | None = None
         self.temple: TempleClient | None = None

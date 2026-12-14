@@ -1,0 +1,494 @@
+"""Member tools — RSN linking, standings, points lookup, ranks due, and the inactivity report."""
+import csv
+import io
+import logging
+from datetime import datetime, timezone
+
+import discord
+from discord.ext import commands, tasks
+
+from bot.utils.checks import check_is_mod
+from bot.utils.embeds import GOLD, error, success
+from bot.utils.rsn import auto_link, get_link, get_links, rsn_key, set_link, valid_rsn
+
+log = logging.getLogger("ggs-bot")
+
+# Time-based ranks from the info panel: (name, role ID, days in clan)
+RANKS = [
+    ("Sapphire",    1225080666929233931, 0),
+    ("Opal",        1421591889634791577, 30),
+    ("Emerald",     1252195333937823796, 91),
+    ("Jade",        1421604477936603286, 182),
+    ("Ruby",        1252195469791068202, 274),
+    ("Diamond",     1252195619225997352, 365),
+    ("Dragonstone", 1286258680114843658, 456),
+    ("Onyx",        1252195765728837632, 547),
+    ("Zenyte",      1225057744847900712, 730),
+]
+
+# Staff, retired staff and Red Topaz aren't on the time-based ladder
+EXCLUDED_ROLES = {
+    776521890915287041, 1225120722968383608, 1252196010718138429, 1392118325852766238, 1421591724068704296,
+}
+
+PAGE_SIZE = 15
+
+
+# ── Pure helpers ──────────────────────────────────────────────────────────────
+
+def _days_since(iso: str | None, now: datetime) -> int | None:
+    return (now - datetime.fromisoformat(iso.replace("Z", "+00:00"))).days if iso else None
+
+
+def _inactive_days(m: dict, now: datetime) -> int:
+    """Days since WOM last saw the player gain anything, never longer than they've been in the group."""
+    tenure = _days_since(m["createdAt"], now)
+    idle   = _days_since(m["player"].get("lastChangedAt"), now)
+    return tenure if idle is None else min(idle, tenure)
+
+
+def _ranks_due(guild: discord.Guild, memberships: list[dict], links: dict[str, int], now: datetime) -> list[dict]:
+    """Linked members whose time in the clan has passed the requirement for a higher rank."""
+    due = []
+    for m in memberships:
+        rsn    = m["player"]["displayName"]
+        member = guild.get_member(links.get(rsn_key(rsn), 0))
+        if not member:
+            continue
+        role_ids = {r.id for r in member.roles}
+        if role_ids & EXCLUDED_ROLES:
+            continue
+        tenure  = _days_since(m["createdAt"], now)
+        held    = max((i for i, (_, rid, _) in enumerate(RANKS) if rid in role_ids), default=-1)
+        earned  = max(i for i, (_, _, days) in enumerate(RANKS) if days <= tenure)
+        if earned > held:
+            due.append({
+                "member": member, "rsn": rsn, "tenure": tenure, "idle": _inactive_days(m, now),
+                "current": RANKS[held][0] if held >= 0 else "No rank",
+                "next": RANKS[earned][0], "role_id": RANKS[earned][1],
+            })
+    # Active members first — ranks need activity as well as time
+    due.sort(key=lambda d: (d["idle"] >= 30, -d["tenure"]))
+    return due
+
+
+def _tenure_text(days: int) -> str:
+    return f"{days} days" if days < 60 else f"{days // 30.44:.0f} months"
+
+
+# ── RSN linking ───────────────────────────────────────────────────────────────
+
+async def _group(bot: commands.Bot) -> dict:
+    return await bot.wom.cached("group", bot.wom.get_group)
+
+
+async def _find_in_wom(bot: commands.Bot, rsn: str) -> str | None:
+    """Return the WOM spelling of an RSN if it's in the clan's group."""
+    for m in (await _group(bot))["memberships"]:
+        if rsn_key(m["player"]["displayName"]) == rsn_key(rsn):
+            return m["player"]["displayName"]
+    return None
+
+
+class LinkRSNModal(discord.ui.Modal, title="Link RSN"):
+    rsn = discord.ui.TextInput(label="Main account RSN", placeholder="e.g. Zezima", max_length=12)
+
+    def __init__(self, default: str | None = None, target: discord.Member | None = None):
+        """target is set when staff link someone else; staff links can take over an existing one."""
+        super().__init__()
+        self.target      = target
+        self.rsn.default = default
+
+    async def on_submit(self, interaction: discord.Interaction):
+        rsn = self.rsn.value.strip()
+        if not valid_rsn(rsn):
+            await interaction.response.send_message(embed=error("That isn't a valid RSN."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+
+        note = ""
+        try:
+            in_wom = await _find_in_wom(interaction.client, rsn)
+            rsn    = in_wom or rsn
+            if not in_wom:
+                note = "\n\n⚠️ This RSN isn't in the clan's WOM group yet, so competitions won't count until it is."
+        except Exception as e:
+            log.warning("RSN link: WOM lookup failed: %s", e)
+
+        member = self.target or interaction.user
+        holder = await set_link(
+            interaction.client.db, interaction.guild_id, member.id, rsn,
+            "staff" if self.target else "self", override=self.target is not None,
+        )
+        if holder:
+            await interaction.followup.send(
+                embed=error(f"**{rsn}** is already linked to <@{holder}>. If that's wrong, open a support ticket."),
+                ephemeral=True,
+            )
+            return
+        log.info("RSN linked: %s → %s by %s", member, rsn, interaction.user)
+        who = f"{member.mention} is" if self.target else "You're"
+        await interaction.followup.send(embed=success(f"{who} now linked to **{rsn}**.{note}"), ephemeral=True)
+
+
+class _LinkPromptView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=300)
+        self.add_item(discord.ui.Button(
+            label="Link RSN", style=discord.ButtonStyle.primary, emoji="🔗", custom_id="member:link",
+        ))
+
+
+class StaffLinkView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=180)
+
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Select a member to link")
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.UserSelect):
+        member  = select.values[0]
+        current = await get_link(interaction.client.db, interaction.guild_id, member.id)
+        await interaction.response.send_modal(LinkRSNModal(current, member))
+
+
+# ── Ranks due ─────────────────────────────────────────────────────────────────
+
+class RanksDueView(discord.ui.View):
+    """Paged list of due ranks with a multi-select and a Promote button."""
+
+    def __init__(self, due: list[dict], unlinked: int):
+        super().__init__(timeout=600)
+        self.due, self.unlinked, self.page = due, unlinked, 0
+        self.selected: set[int] = set()
+        self._build()
+
+    @property
+    def _pages(self) -> int:
+        return max(1, -(-len(self.due) // PAGE_SIZE))
+
+    def _rows(self) -> list[dict]:
+        return self.due[self.page * PAGE_SIZE:(self.page + 1) * PAGE_SIZE]
+
+    def _build(self) -> None:
+        self.clear_items()
+        self.selected = set()
+        self.page     = min(self.page, self._pages - 1)
+        rows = self._rows()
+        if not rows:
+            return
+        sel = discord.ui.Select(
+            placeholder="Select members to promote…", min_values=0, max_values=len(rows),
+            options=[
+                discord.SelectOption(
+                    label=d["rsn"], value=str(d["member"].id), description=f"{d['current']} → {d['next']}",
+                )
+                for d in rows
+            ],
+        )
+        sel.callback = self._on_select
+        self.add_item(sel)
+        for label, emoji, style, cb, off in [
+            ("Promote Selected", "⬆️", discord.ButtonStyle.success,   self._on_promote, False),
+            ("Previous",         "◀️", discord.ButtonStyle.secondary, self._on_prev,    self.page == 0),
+            ("Next",             "▶️", discord.ButtonStyle.secondary, self._on_next,    self.page >= self._pages - 1),
+        ]:
+            btn          = discord.ui.Button(label=label, emoji=emoji, style=style, disabled=off, row=1)
+            btn.callback = cb
+            self.add_item(btn)
+
+    def embed(self) -> discord.Embed:
+        lines = []
+        for d in self._rows():
+            line = f"{d['member'].mention} **{d['rsn']}** — {d['current']} → **{d['next']}** · {_tenure_text(d['tenure'])}"
+            if d["idle"] >= 30:
+                line += f" · ⚠️ no gains for {d['idle']} days"
+            if rsn_key(d["rsn"]) not in rsn_key(d["member"].display_name):
+                line += f" · nickname is *{discord.utils.escape_markdown(d['member'].display_name)}*"
+            lines.append(line)
+        embed = discord.Embed(
+            title=f"⬆️ Ranks Due ({len(self.due)})",
+            description="\n".join(lines) or "Nobody is due a rank right now.",
+            colour=GOLD,
+        )
+        embed.set_footer(text=(
+            f"Page {self.page + 1}/{self._pages} · Time is from the WOM join date · "
+            f"{self.unlinked} WOM members aren't linked to Discord, so aren't checked"
+        ))
+        return embed
+
+    async def _on_select(self, interaction: discord.Interaction):
+        self.selected = {int(v) for v in interaction.data["values"]}
+        await interaction.response.defer()
+
+    async def _on_prev(self, interaction: discord.Interaction):
+        self.page -= 1
+        self._build()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def _on_next(self, interaction: discord.Interaction):
+        self.page += 1
+        self._build()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def _on_promote(self, interaction: discord.Interaction):
+        if not await check_is_mod(interaction):
+            await interaction.response.send_message(embed=error("Mod access required."), ephemeral=True)
+            return
+        if not self.selected:
+            await interaction.response.send_message(embed=error("Select at least one member first."), ephemeral=True)
+            return
+        await interaction.response.defer()
+
+        done, failed = [], []
+        for d in [d for d in self.due if d["member"].id in self.selected]:
+            role = interaction.guild.get_role(d["role_id"])
+            try:
+                if not role:
+                    raise LookupError(f"{d['next']} role not found")
+                await d["member"].add_roles(role, reason=f"Rank due — promoted by {interaction.user}")
+                done.append(d)
+                log.info("Promoted %s (%s) to %s by %s", d["member"], d["rsn"], d["next"], interaction.user)
+            except (discord.HTTPException, LookupError) as e:
+                failed.append(f"**{d['rsn']}** — {e}")
+
+        self.due = [d for d in self.due if d not in done]
+        self._build()
+        await interaction.edit_original_response(embed=self.embed(), view=self)
+
+        if done:
+            lines = "\n".join(f"**{d['rsn']}** → {d['next']}" for d in done)
+            await interaction.followup.send(
+                embed=success(f"{lines}\n\nDiscord roles updated. Remember to change their rank in-game too."),
+                ephemeral=True,
+            )
+        if failed:
+            await interaction.followup.send(embed=error("Couldn't promote:\n" + "\n".join(failed)), ephemeral=True)
+
+
+# ── Inactivity report ─────────────────────────────────────────────────────────
+
+class InactiveView(discord.ui.View):
+    def __init__(self, memberships: list[dict], links: dict[str, int], days: int = 30):
+        super().__init__(timeout=600)
+        now = datetime.now(timezone.utc)
+        self.days = days
+        self.rows = sorted(
+            ((_inactive_days(m, now), m, links.get(rsn_key(m["player"]["displayName"]))) for m in memberships),
+            key=lambda r: -r[0],
+        )
+        self._sync_options()
+
+    def _matching(self) -> list[tuple[int, dict, int | None]]:
+        return [r for r in self.rows if r[0] >= self.days]
+
+    def _sync_options(self) -> None:
+        self.threshold.options = [
+            discord.SelectOption(label=f"{d}+ days without gains", value=str(d), default=d == self.days)
+            for d in (30, 60, 90, 180)
+        ]
+
+    def embed(self) -> discord.Embed:
+        rows  = self._matching()
+        lines = [
+            f"**{m['player']['displayName']}** — {idle} days" + (f" · <@{uid}>" if uid else "")
+            for idle, m, uid in rows[:25]
+        ]
+        if len(rows) > 25:
+            lines.append(f"*…and {len(rows) - 25} more — download the CSV for everyone.*")
+        embed = discord.Embed(
+            title=f"💤 {len(rows)} of {len(self.rows)} members inactive for {self.days}+ days",
+            description="\n".join(lines) or "Nobody — everyone has been active.",
+            colour=GOLD,
+        )
+        embed.set_footer(text="Based on the last XP or KC gain seen by WOM. Nobody is removed automatically.")
+        return embed
+
+    @discord.ui.select(placeholder="Inactive for…", options=[discord.SelectOption(label="30+ days")])
+    async def threshold(self, interaction: discord.Interaction, select: discord.ui.Select):
+        self.days = int(select.values[0])
+        self._sync_options()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    @discord.ui.button(label="Download CSV", style=discord.ButtonStyle.secondary, emoji="📥", row=1)
+    async def download(self, interaction: discord.Interaction, _: discord.ui.Button):
+        buf    = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["RSN", "Discord", "Days Inactive", "Last Gain (UTC)", "Joined WOM Group (UTC)", "WOM Rank"])
+        for idle, m, uid in self._matching():
+            member = interaction.guild.get_member(uid) if uid else None
+            writer.writerow([
+                m["player"]["displayName"], member.name if member else "", idle,
+                (m["player"].get("lastChangedAt") or "")[:10], m["createdAt"][:10], m.get("role", ""),
+            ])
+        await interaction.response.send_message(
+            file=discord.File(io.BytesIO(buf.getvalue().encode()), filename=f"inactive_{self.days}d.csv"),
+            ephemeral=True,
+        )
+
+
+# ── Cog ───────────────────────────────────────────────────────────────────────
+
+class Members(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.link_sync.start()
+
+    def cog_unload(self):
+        self.link_sync.cancel()
+
+    @tasks.loop(hours=6)
+    async def link_sync(self):
+        """Pick up new WOM members and nickname changes."""
+        if not self.bot.wom:
+            return
+        try:
+            memberships = (await _group(self.bot))["memberships"]
+            async with self.bot.db.execute("SELECT guild_id FROM guild_config") as cur:
+                guild_ids = [r[0] for r in await cur.fetchall()]
+            for guild in filter(None, map(self.bot.get_guild, guild_ids)):
+                added = await auto_link(self.bot.db, guild, memberships)
+                if added:
+                    log.info("Auto-linked %d member(s) to their RSN (guild=%s)", added, guild.id)
+        except Exception as e:
+            log.warning("RSN link sync failed: %s", e)
+
+    @link_sync.before_loop
+    async def _before(self):
+        await self.bot.wait_until_ready()
+
+    # ── Staff panel entry points (called from panel.py after its mod check) ───
+
+    async def _load(self, interaction: discord.Interaction) -> tuple[list[dict], dict[str, int]] | None:
+        try:
+            memberships = (await _group(self.bot))["memberships"]
+        except Exception as e:
+            await interaction.followup.send(embed=error(f"Couldn't reach WOM: {e}"), ephemeral=True)
+            return None
+        await auto_link(self.bot.db, interaction.guild, memberships)
+        return memberships, await get_links(self.bot.db, interaction.guild_id)
+
+    async def show_ranks_due(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        loaded = await self._load(interaction)
+        if not loaded:
+            return
+        memberships, links = loaded
+        due      = _ranks_due(interaction.guild, memberships, links, datetime.now(timezone.utc))
+        unlinked = sum(rsn_key(m["player"]["displayName"]) not in links for m in memberships)
+        view     = RanksDueView(due, unlinked)
+        await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
+
+    async def show_inactive(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        loaded = await self._load(interaction)
+        if loaded:
+            view = InactiveView(*loaded)
+            await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
+
+    # ── Member buttons (leaderboard and competition posts) ────────────────────
+
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        if interaction.type != discord.InteractionType.component or not interaction.guild:
+            return
+        action = (interaction.data or {}).get("custom_id", "")
+        if action == "member:link":
+            rsn = await get_link(self.bot.db, interaction.guild_id, interaction.user.id)
+            await interaction.response.send_modal(LinkRSNModal(rsn))
+        elif action == "member:points":
+            await self._show_points(interaction)
+        elif action == "member:standings":
+            await self._show_standings(interaction)
+
+    async def _show_points(self, interaction: discord.Interaction) -> None:
+        db  = self.bot.db
+        rsn = await get_link(db, interaction.guild_id, interaction.user.id)
+        if not rsn:
+            await interaction.response.send_message(
+                embed=error("Link your RSN first so I know which points are yours."),
+                view=_LinkPromptView(), ephemeral=True,
+            )
+            return
+
+        async with db.execute(
+            "SELECT rsn, event_name, placement, points, awarded_at FROM point_awards "
+            "WHERE guild_id = ? ORDER BY awarded_at DESC, id DESC",
+            (interaction.guild_id,),
+        ) as cur:
+            awards = await cur.fetchall()
+        totals: dict[str, int] = {}
+        for name, _, _, pts, _ in awards:
+            totals[rsn_key(name)] = totals.get(rsn_key(name), 0) + pts
+
+        key   = rsn_key(rsn)
+        mine  = [a for a in awards if rsn_key(a[0]) == key]
+        embed = discord.Embed(title=f"🏅 {rsn}", colour=GOLD)
+        if not mine:
+            embed.description = "No points yet — take part in a Boss or Skill of the Week to earn some."
+        else:
+            rank = 1 + sum(t > totals[key] for t in totals.values())
+            wins = sum(a[2] == 1 for a in mine)
+            embed.description = (
+                f"**{totals[key]} points** · rank **#{rank}** of {len(totals)} · {wins} win{'s' if wins != 1 else ''}"
+            )
+            medals = {1: "🥇 ", 2: "🥈 ", 3: "🥉 "}
+            embed.add_field(name="Recent", value="\n".join(
+                f"{medals.get(place, '')}{event} — {pts:+d} · <t:{ts}:d>" for _, event, place, pts, ts in mine[:5]
+            ))
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    async def _show_standings(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        db, wom = self.bot.db, self.bot.wom
+        now     = int(datetime.now(timezone.utc).timestamp())
+        async with db.execute(
+            "SELECT event_type, boss_or_skill, wom_competition_id, end_time FROM events "
+            "WHERE guild_id = ? AND event_type IN ('botw','sotw') AND wom_competition_id IS NOT NULL "
+            "AND start_time <= ? ORDER BY end_time DESC LIMIT 5",
+            (interaction.guild_id, now),
+        ) as cur:
+            comps = await cur.fetchall()
+        comps = [c for c in comps if c[3] > now] or comps[:1]
+        if not comps or not wom:
+            await interaction.followup.send(embed=error("There's no competition to show yet."), ephemeral=True)
+            return
+
+        rsn    = await get_link(db, interaction.guild_id, interaction.user.id)
+        medals = ["🥇", "🥈", "🥉"]
+        embeds = []
+        for comp_type, name, wom_id, end_ts in comps:
+            try:
+                standings = await wom.cached(f"comp:{wom_id}", lambda i=wom_id: wom.get_competition_standings(i))
+            except Exception as e:
+                log.warning("Standings lookup failed for %s: %s", wom_id, e)
+                embeds.append(error(f"Couldn't load **{name}** from WOM — try again in a minute."))
+                continue
+            unit   = "kc" if comp_type == "botw" else "xp"
+            active = [p for p in standings if p["gained"] > 0]
+            lines  = [
+                f"{medals[i] if i < 3 else f'`{i + 1}.`'} **{p['username']}** — {p['gained']:,} {unit}"
+                for i, p in enumerate(active[:10])
+            ]
+            if rsn:
+                me = next((p for p in standings if rsn_key(p["username"]) == rsn_key(rsn)), None)
+                if not me:
+                    lines.append(f"\n**You:** {rsn} isn't in this competition")
+                elif me["gained"] > 0:
+                    lines.append(f"\n**You:** #{me['rank']} with {me['gained']:,} {unit}")
+                else:
+                    lines.append("\n**You:** nothing gained yet")
+            embed = discord.Embed(
+                title=f"{'🗡️' if comp_type == 'botw' else '⚔️'} {name}",
+                url=wom.competition_url(wom_id),
+                description="\n".join(lines) or "Nobody has gained anything yet — you could be first!",
+                colour=GOLD,
+            )
+            embed.add_field(name="Ends" if end_ts > now else "Ended", value=f"<t:{end_ts}:R>")
+            embed.set_footer(text="WOM updates when you log out or use the WOM RuneLite plugin. Refreshes every 5 minutes.")
+            embeds.append(embed)
+
+        view = _LinkPromptView() if not rsn else discord.utils.MISSING
+        await interaction.followup.send(embeds=embeds, view=view, ephemeral=True)
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Members(bot))
