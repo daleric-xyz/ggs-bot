@@ -153,6 +153,18 @@ class StaffLinkView(discord.ui.View):
         await interaction.response.send_modal(LinkRSNModal(current, member))
 
 
+async def _post_to_log(bot: commands.Bot, guild: discord.Guild, message: str) -> None:
+    """Post to the log channel set in /admin (the ticket transcripts channel)."""
+    async with bot.db.execute("SELECT ticket_log_channel_id FROM guild_config WHERE guild_id = ?", (guild.id,)) as cur:
+        row = await cur.fetchone()
+    channel = guild.get_channel(row[0]) if row and row[0] else None
+    if channel:
+        try:
+            await channel.send(embed=discord.Embed(description=message, colour=GOLD))
+        except discord.HTTPException as e:
+            log.error("Could not post to the log channel: %s", e)
+
+
 class RanksDueView(discord.ui.View):
     """Paged list of due ranks with a multi-select and a Promote button."""
 
@@ -171,7 +183,7 @@ class RanksDueView(discord.ui.View):
 
     def _build(self) -> None:
         self.clear_items()
-        self.selected = set()
+        self.selected &= {d["member"].id for d in self.due}
         self.page = min(self.page, self._pages - 1)
         rows = self._rows()
         if not rows:
@@ -185,14 +197,24 @@ class RanksDueView(discord.ui.View):
                     label=d["rsn"],
                     value=str(d["member"].id),
                     description=f"{d['current']} → {d['next']}",
+                    default=d["member"].id in self.selected,
                 )
                 for d in rows
             ],
         )
         sel.callback = self._on_select
         self.add_item(sel)
+        page_ids = {d["member"].id for d in rows}
+        whole_page = page_ids <= self.selected
         for label, emoji, style, cb, off in [
-            ("Promote Selected", "⬆️", discord.ButtonStyle.success, self._on_promote, False),
+            (
+                f"Promote Selected ({len(self.selected)})",
+                "⬆️",
+                discord.ButtonStyle.success,
+                self._on_promote,
+                not self.selected,
+            ),
+            ("Clear Page" if whole_page else "Select Page", "☑️", discord.ButtonStyle.secondary, self._on_page, False),
             ("Previous", "◀️", discord.ButtonStyle.secondary, self._on_prev, self.page == 0),
             ("Next", "▶️", discord.ButtonStyle.secondary, self._on_next, self.page >= self._pages - 1),
         ]:
@@ -203,7 +225,8 @@ class RanksDueView(discord.ui.View):
     def embed(self) -> discord.Embed:
         lines = []
         for d in self._rows():
-            line = f"**{d['rsn']}** · {d['current']} → **{d['next']}** · {_tenure_text(d['tenure'])}"
+            tick = "✅ " if d["member"].id in self.selected else ""
+            line = f"{tick}**{d['rsn']}** · {d['current']} → **{d['next']}** · {_tenure_text(d['tenure'])}"
             if d["idle"] >= 30:
                 line += f" · ⚠️ idle {d['idle']}d"
             if rsn_key(d["rsn"]) not in rsn_key(d["member"].display_name):
@@ -216,15 +239,23 @@ class RanksDueView(discord.ui.View):
         )
         embed.set_footer(
             text=(
-                f"Page {self.page + 1}/{self._pages} · Time is from the WOM join date · "
+                f"Page {self.page + 1}/{self._pages} · {len(self.selected)} selected · Time is from the WOM join date · "
                 f"{self.unlinked} WOM members aren't linked to Discord, so aren't checked"
             )
         )
         return embed
 
     async def _on_select(self, interaction: discord.Interaction):
-        self.selected = {int(v) for v in interaction.data["values"]}
-        await interaction.response.defer()
+        page_ids = {d["member"].id for d in self._rows()}
+        self.selected = (self.selected - page_ids) | {int(v) for v in interaction.data["values"]}
+        self._build()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def _on_page(self, interaction: discord.Interaction):
+        page_ids = {d["member"].id for d in self._rows()}
+        self.selected = self.selected - page_ids if page_ids <= self.selected else self.selected | page_ids
+        self._build()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
 
     async def _on_prev(self, interaction: discord.Interaction):
         self.page -= 1
@@ -258,6 +289,7 @@ class RanksDueView(discord.ui.View):
                 failed.append(f"**{d['rsn']}** — {e}")
 
         self.due = [d for d in self.due if d not in done]
+        self.selected -= {d["member"].id for d in done}
         self._build()
         await interaction.edit_original_response(embed=self.embed(), view=self)
 
@@ -380,14 +412,13 @@ class Members(commands.Cog):
         )
         await db.commit()
         if lines:
-            from bot.cogs.competitions import _alert_staff
             from bot.cogs.leaderboard import _refresh_leaderboard
 
             await _refresh_leaderboard(self.bot, guild)
             text = "\n".join(lines)
             if len(text) > 3500:
                 text = text[:3500].rsplit("\n", 1)[0] + "\n…and more (see the bot log)"
-            await _alert_staff(self.bot, guild, f"🔁 **Name changes picked up from WOM**\n{text}", info=True)
+            await _post_to_log(self.bot, guild, f"🔁 **Name changes picked up from WOM**\n{text}")
 
     @link_sync.before_loop
     async def _before(self):
