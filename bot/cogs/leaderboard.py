@@ -78,12 +78,12 @@ def _leaderboard_container(rows: list[tuple]) -> discord.ui.LayoutView:
 async def _get_leaderboard(db, guild_id: int) -> list[tuple]:
     async with db.execute(
         """
-        SELECT rsn,
+        SELECT MAX(rsn),
                SUM(points)                                      AS total_points,
                SUM(CASE WHEN placement = 1 THEN 1 ELSE 0 END)  AS wins
         FROM point_awards
         WHERE guild_id = ?
-        GROUP BY rsn
+        GROUP BY LOWER(REPLACE(REPLACE(rsn, '_', ' '), '-', ' '))
         ORDER BY total_points DESC, wins DESC
         LIMIT 25
         """,

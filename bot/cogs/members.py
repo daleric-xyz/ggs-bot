@@ -13,6 +13,7 @@ from bot.utils.checks import check_is_mod
 from bot.utils.comps import COMP_TYPES, COMP_TYPES_SQL, get_item
 from bot.utils.comps import unit as comp_unit
 from bot.utils.embeds import GOLD, error, success
+from bot.utils.renames import apply_name_changes
 from bot.utils.rsn import auto_link, get_link, get_links, member_name, rsn_key, set_link, valid_rsn
 
 log = logging.getLogger("ggs-bot")
@@ -357,11 +358,36 @@ class Members(commands.Cog):
             async with self.bot.db.execute("SELECT guild_id FROM guild_config") as cur:
                 guild_ids = [r[0] for r in await cur.fetchall()]
             for guild in filter(None, map(self.bot.get_guild, guild_ids)):
+                await self._follow_renames(guild, memberships)
                 added = await auto_link(self.bot.db, guild, memberships)
                 if added:
                     log.info("Auto-linked %d member(s) to their RSN (guild=%s)", added, guild.id)
         except Exception as e:
             log.warning("RSN link sync failed: %s", e)
+
+    async def _follow_renames(self, guild: discord.Guild, memberships: list[dict]) -> None:
+        db = self.bot.db
+        async with db.execute("SELECT name_change_cursor FROM guild_config WHERE guild_id = ?", (guild.id,)) as cur:
+            row = await cur.fetchone()
+        changes = await self.bot.wom.get_name_changes(row[0] if row else None)
+        if not changes:
+            return
+        current = {rsn_key(m["player"]["displayName"]) for m in memberships}
+        lines = await apply_name_changes(db, guild.id, changes, current)
+        await db.execute(
+            "UPDATE guild_config SET name_change_cursor = ? WHERE guild_id = ?",
+            (max(c["resolvedAt"] or c["createdAt"] for c in changes), guild.id),
+        )
+        await db.commit()
+        if lines:
+            from bot.cogs.competitions import _alert_staff
+            from bot.cogs.leaderboard import _refresh_leaderboard
+
+            await _refresh_leaderboard(self.bot, guild)
+            text = "\n".join(lines)
+            if len(text) > 3500:
+                text = text[:3500].rsplit("\n", 1)[0] + "\n…and more (see the bot log)"
+            await _alert_staff(self.bot, guild, f"🔁 **Name changes picked up from WOM**\n{text}", info=True)
 
     @link_sync.before_loop
     async def _before(self):

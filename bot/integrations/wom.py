@@ -77,6 +77,23 @@ class WOMClient:
             for i, p in enumerate(participants)
         ]
 
+    async def get_name_changes(self, since: str | None = None) -> list[dict]:
+        """The group's name changes, newest first, stopping at the first one resolved at or before `since`."""
+        s, out, offset = await self._session_(), [], 0
+        while True:
+            async with s.get(
+                f"{BASE}/groups/{self.group_id}/name-changes", params={"limit": 50, "offset": offset}
+            ) as r:
+                r.raise_for_status()
+                page = await r.json()
+            for change in page:
+                if since and (change["resolvedAt"] or change["createdAt"]) <= since:
+                    return out
+                out.append(change)
+            if len(page) < 50:
+                return out
+            offset += 50
+
     async def get_group_members(self) -> list[dict]:
         s = await self._session_()
         async with s.get(f"{BASE}/groups/{self.group_id}/members") as r:

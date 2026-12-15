@@ -290,6 +290,7 @@ _MIGRATIONS = [
     "ALTER TABLE guild_config ADD COLUMN lfg_panel_message_id           INTEGER",
     "ALTER TABLE guild_config ADD COLUMN lfg_note_channel_id            INTEGER",
     "ALTER TABLE guild_config ADD COLUMN lfg_lock_state                 TEXT",
+    "ALTER TABLE guild_config ADD COLUMN name_change_cursor             TEXT",
 ]
 
 

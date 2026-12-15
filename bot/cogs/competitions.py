@@ -1005,14 +1005,15 @@ def _weekly_awards(comp_type: str, item: dict, participants: list[dict]) -> list
     ]
 
 
-async def _alert_staff(bot: commands.Bot, guild: discord.Guild, message: str) -> None:
+async def _alert_staff(bot: commands.Bot, guild: discord.Guild, message: str, *, info: bool = False) -> None:
     """Post a problem to the competition review channel, if one is configured."""
     async with bot.db.execute("SELECT comp_review_channel_id FROM guild_config WHERE guild_id = ?", (guild.id,)) as cur:
         row = await cur.fetchone()
     channel = guild.get_channel(row[0]) if row and row[0] else None
     if channel:
         try:
-            await channel.send(embed=error(message))
+            embed = discord.Embed(description=message, colour=GOLD) if info else error(message)
+            await channel.send(embed=embed)
         except discord.HTTPException as e:
             log.error("Could not post staff alert: %s", e)
 
