@@ -6,10 +6,11 @@ import logging
 from datetime import UTC, datetime
 
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.clan import RANKS, SPECIAL_RANKS, STAFF_RANKS
-from bot.utils.checks import check_is_mod
+from bot.utils.checks import check_is_mod, is_mod
 from bot.utils.comps import COMP_TYPES, COMP_TYPES_SQL, get_item
 from bot.utils.comps import unit as comp_unit
 from bot.utils.embeds import GOLD, error, success
@@ -165,29 +166,31 @@ async def _post_to_log(bot: commands.Bot, guild: discord.Guild, message: str) ->
             log.error("Could not post to the log channel: %s", e)
 
 
-class _RankSearchModal(discord.ui.Modal, title="Search Ranks Due"):
+class _SearchModal(discord.ui.Modal):
     query = discord.ui.TextInput(label="In-game or Discord name (blank shows all)", required=False, max_length=32)
 
-    def __init__(self, view: "RanksDueView"):
-        super().__init__()
+    def __init__(self, view: "RanksDueView | InactiveView", title: str):
+        super().__init__(title=title)
         self.view = view
         self.query.default = view.query
 
     async def on_submit(self, interaction: discord.Interaction):
-        self.view.query = self.query.value.strip()
-        self.view.page = 0
-        self.view._build()
+        self.view.search(self.query.value.strip())
         await interaction.response.edit_message(embed=self.view.embed(), view=self.view)
 
 
 class RanksDueView(discord.ui.View):
     """Paged, searchable list of due ranks with a multi-select and a Promote button."""
 
-    def __init__(self, due: list[dict], unlinked: int):
+    def __init__(self, due: list[dict], unlinked: int, query: str = ""):
         super().__init__(timeout=600)
         self.due, self.unlinked, self.page = due, unlinked, 0
         self.selected: set[int] = set()
-        self.query = ""
+        self.query = query
+        self._build()
+
+    def search(self, query: str) -> None:
+        self.query, self.page = query, 0
         self._build()
 
     def _shown(self) -> list[dict]:
@@ -280,7 +283,7 @@ class RanksDueView(discord.ui.View):
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
     async def _on_search(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(_RankSearchModal(self))
+        await interaction.response.send_modal(_SearchModal(self, "Search Ranks Due"))
 
     async def _on_page(self, interaction: discord.Interaction):
         page_ids = {d["member"].id for d in self._rows()}
@@ -307,37 +310,47 @@ class RanksDueView(discord.ui.View):
             return
         await interaction.response.defer()
 
-        done, failed = [], []
-        for d in [d for d in self.due if d["member"].id in self.selected]:
-            role = interaction.guild.get_role(d["role_id"])
-            try:
-                if not role:
-                    raise LookupError(f"{d['next']} role not found")
-                await d["member"].add_roles(role, reason=f"Rank due — promoted by {interaction.user}")
-                done.append(d)
-                log.info("Promoted %s (%s) to %s by %s", d["member"], d["rsn"], d["next"], interaction.user)
-            except (discord.HTTPException, LookupError) as e:
-                failed.append(f"**{d['rsn']}** — {e}")
-
+        done, failed = await _promote(interaction, [d for d in self.due if d["member"].id in self.selected])
         self.due = [d for d in self.due if d not in done]
         self.selected -= {d["member"].id for d in done}
         self._build()
         await interaction.edit_original_response(embed=self.embed(), view=self)
 
-        if done:
-            lines = "\n".join(f"**{d['rsn']}** → {d['next']}" for d in done)
-            await interaction.followup.send(
-                embed=success(f"{lines}\n\nDiscord roles updated. Remember to change their rank in-game too."),
-                ephemeral=True,
-            )
-        if failed:
-            await interaction.followup.send(embed=error("Couldn't promote:\n" + "\n".join(failed)), ephemeral=True)
+        await _report_promotions(interaction, done, failed)
+
+
+async def _promote(interaction: discord.Interaction, due: list[dict]) -> tuple[list[dict], list[str]]:
+    done, failed = [], []
+    for d in due:
+        role = interaction.guild.get_role(d["role_id"])
+        try:
+            if not role:
+                raise LookupError(f"{d['next']} role not found")
+            await d["member"].add_roles(role, reason=f"Rank due — promoted by {interaction.user}")
+            done.append(d)
+            log.info("Promoted %s (%s) to %s by %s", d["member"], d["rsn"], d["next"], interaction.user)
+        except (discord.HTTPException, LookupError) as e:
+            failed.append(f"**{d['rsn']}** — {e}")
+    return done, failed
+
+
+async def _report_promotions(interaction: discord.Interaction, done: list[dict], failed: list[str]) -> None:
+    if done:
+        lines = "\n".join(f"**{d['rsn']}** → {d['next']}" for d in done)
+        await interaction.followup.send(
+            embed=success(f"{lines}\n\nDiscord roles updated. Remember to change their rank in-game too."),
+            ephemeral=True,
+        )
+    if failed:
+        await interaction.followup.send(embed=error("Couldn't promote:\n" + "\n".join(failed)), ephemeral=True)
 
 
 class InactiveView(discord.ui.View):
-    def __init__(self, guild: discord.Guild, memberships: list[dict], links: dict[str, int], days: int = 30):
+    def __init__(
+        self, guild: discord.Guild, memberships: list[dict], links: dict[str, int], days: int = 30, query: str = ""
+    ):
         super().__init__(timeout=600)
-        self.guild = guild
+        self.guild, self.query = guild, query
         now = datetime.now(UTC)
         self.days = days
         self.rows = sorted(
@@ -345,9 +358,19 @@ class InactiveView(discord.ui.View):
             key=lambda r: -r[0],
         )
         self._sync_options()
+        self.search(query)
 
     def _matching(self) -> list[tuple[int, dict, int | None]]:
-        return [r for r in self.rows if r[0] >= self.days]
+        q = rsn_key(self.query)
+        return [r for r in self.rows if r[0] >= self.days and (not q or q in self._names(r))]
+
+    def _names(self, row: tuple[int, dict, int | None]) -> str:
+        member = self.guild.get_member(row[2]) if row[2] else None
+        return rsn_key(row[1]["player"]["displayName"]) + " " + (rsn_key(member.display_name) if member else "")
+
+    def search(self, query: str) -> None:
+        self.query = query
+        self.find.label = f"“{query[:20]}”" if query else "Search"
 
     def _sync_options(self) -> None:
         self.threshold.options = [
@@ -367,8 +390,10 @@ class InactiveView(discord.ui.View):
         if len(rows) > 25:
             lines.append(f"*…and {len(rows) - 25} more — download the CSV for everyone.*")
         embed = discord.Embed(
-            title=f"💤 {len(rows)} of {len(self.rows)} members inactive for {self.days}+ days",
-            description="\n".join(lines) or "Nobody — everyone has been active.",
+            title=f"💤 {len(rows)} of {len(self.rows)} members inactive for {self.days}+ days"
+            + (f" matching “{self.query}”" if self.query else ""),
+            description="\n".join(lines)
+            or ("Nobody matches that search." if self.query else "Nobody — everyone has been active."),
             colour=GOLD,
         )
         embed.set_footer(text="Based on the last XP or KC gain seen by WOM. Nobody is removed automatically.")
@@ -379,6 +404,10 @@ class InactiveView(discord.ui.View):
         self.days = int(select.values[0])
         self._sync_options()
         await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    @discord.ui.button(label="Search", style=discord.ButtonStyle.primary, emoji="🔍", row=1)
+    async def find(self, interaction: discord.Interaction, _: discord.ui.Button):
+        await interaction.response.send_modal(_SearchModal(self, "Search Inactive"))
 
     @discord.ui.button(label="Download CSV", style=discord.ButtonStyle.secondary, emoji="📥", row=1)
     async def download(self, interaction: discord.Interaction, _: discord.ui.Button):
@@ -464,7 +493,7 @@ class Members(commands.Cog):
         await auto_link(self.bot.db, interaction.guild, memberships)
         return memberships, await get_links(self.bot.db, interaction.guild_id)
 
-    async def show_ranks_due(self, interaction: discord.Interaction) -> None:
+    async def show_ranks_due(self, interaction: discord.Interaction, query: str = "") -> None:
         await interaction.response.defer(ephemeral=True)
         loaded = await self._load(interaction)
         if not loaded:
@@ -472,15 +501,69 @@ class Members(commands.Cog):
         memberships, links = loaded
         due = _ranks_due(interaction.guild, memberships, links, datetime.now(UTC))
         unlinked = sum(rsn_key(m["player"]["displayName"]) not in links for m in memberships)
-        view = RanksDueView(due, unlinked)
+        view = RanksDueView(due, unlinked, query)
         await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
 
-    async def show_inactive(self, interaction: discord.Interaction) -> None:
+    async def show_inactive(self, interaction: discord.Interaction, days: int = 30, query: str = "") -> None:
         await interaction.response.defer(ephemeral=True)
         loaded = await self._load(interaction)
         if loaded:
-            view = InactiveView(interaction.guild, *loaded)
+            view = InactiveView(interaction.guild, *loaded, days=days, query=query)
             await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
+
+    ranks = app_commands.Group(name="ranks", description="Members due a rank")
+
+    @ranks.command(name="due", description="List members due a rank, with search and multi-select promote")
+    @app_commands.describe(search="Only show names containing this")
+    @is_mod()
+    async def ranks_due_cmd(self, interaction: discord.Interaction, search: str = ""):
+        await self.show_ranks_due(interaction, search.strip())
+
+    @ranks.command(name="promote", description="Promote one member who is due a rank")
+    @app_commands.describe(member="Start typing a name — only members due a rank are listed")
+    @is_mod()
+    async def ranks_promote_cmd(self, interaction: discord.Interaction, member: str):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            due = await self._due_now(interaction.guild)
+        except Exception as e:
+            await interaction.followup.send(embed=error(f"Couldn't reach WOM: {e}"), ephemeral=True)
+            return
+        pick = next((d for d in due if str(d["member"].id) == member), None)
+        if not pick:
+            pick = next(
+                (d for d in due if rsn_key(member) in (rsn_key(d["rsn"]), rsn_key(d["member"].display_name))), None
+            )
+        if not pick:
+            await interaction.followup.send(
+                embed=error("That member isn't due a rank. Pick a name from the list as you type."), ephemeral=True
+            )
+            return
+        await _report_promotions(interaction, *await _promote(interaction, [pick]))
+
+    @ranks_promote_cmd.autocomplete("member")
+    async def _promote_autocomplete(self, interaction: discord.Interaction, current: str):
+        try:
+            due = await self._due_now(interaction.guild)
+        except Exception:
+            return []
+        q = rsn_key(current)
+        hits = [d for d in due if not q or q in rsn_key(d["rsn"]) or q in rsn_key(d["member"].display_name)]
+        return [
+            app_commands.Choice(name=f"{d['rsn']} · {d['current']} → {d['next']}"[:100], value=str(d["member"].id))
+            for d in hits[:25]
+        ]
+
+    async def _due_now(self, guild: discord.Guild) -> list[dict]:
+        memberships = (await _group(self.bot))["memberships"]
+        return _ranks_due(guild, memberships, await get_links(self.bot.db, guild.id), datetime.now(UTC))
+
+    @app_commands.command(name="inactive", description="Members with no XP or KC gains for a while")
+    @app_commands.describe(days="Minimum days without gains", search="Only show names containing this")
+    @app_commands.choices(days=[app_commands.Choice(name=f"{d}+ days", value=d) for d in (30, 60, 90, 180)])
+    @is_mod()
+    async def inactive_cmd(self, interaction: discord.Interaction, days: int = 30, search: str = ""):
+        await self.show_inactive(interaction, days, search.strip())
 
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction):

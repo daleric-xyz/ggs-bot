@@ -394,11 +394,13 @@ class ClanManagementPanel(discord.ui.LayoutView):
             .add_field(
                 name="👥 Members",
                 value=(
-                    "**Ranks Due** — members whose time in the clan has earned a higher rank; select and promote.\n"
-                    "**Inactive** — members with no recent WOM gains, with a CSV download.\n"
+                    "**Ranks Due** — members whose time in the clan has earned a higher rank; search, select "
+                    "across pages, and promote.\n"
+                    "**Inactive** — members with no recent WOM gains, with search and a CSV download.\n"
                     "**Link RSN** — connect a member to their RSN. Most are matched automatically by nickname, "
                     "and members can link themselves from the leaderboard.\n"
-                    "Approving an application links the RSN and adds it to the WOM group."
+                    "Approving an application links the RSN and adds it to the WOM group.\n"
+                    "Slash: `/ranks due [search]` · `/ranks promote <member>` · `/inactive [days] [search]`"
                 ),
                 inline=False,
             )
