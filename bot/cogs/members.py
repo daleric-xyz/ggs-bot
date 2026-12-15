@@ -165,58 +165,81 @@ async def _post_to_log(bot: commands.Bot, guild: discord.Guild, message: str) ->
             log.error("Could not post to the log channel: %s", e)
 
 
+class _RankSearchModal(discord.ui.Modal, title="Search Ranks Due"):
+    query = discord.ui.TextInput(label="In-game or Discord name (blank shows all)", required=False, max_length=32)
+
+    def __init__(self, view: "RanksDueView"):
+        super().__init__()
+        self.view = view
+        self.query.default = view.query
+
+    async def on_submit(self, interaction: discord.Interaction):
+        self.view.query = self.query.value.strip()
+        self.view.page = 0
+        self.view._build()
+        await interaction.response.edit_message(embed=self.view.embed(), view=self.view)
+
+
 class RanksDueView(discord.ui.View):
-    """Paged list of due ranks with a multi-select and a Promote button."""
+    """Paged, searchable list of due ranks with a multi-select and a Promote button."""
 
     def __init__(self, due: list[dict], unlinked: int):
         super().__init__(timeout=600)
         self.due, self.unlinked, self.page = due, unlinked, 0
         self.selected: set[int] = set()
+        self.query = ""
         self._build()
+
+    def _shown(self) -> list[dict]:
+        if not self.query:
+            return self.due
+        q = rsn_key(self.query)
+        return [d for d in self.due if q in rsn_key(d["rsn"]) or q in rsn_key(d["member"].display_name)]
 
     @property
     def _pages(self) -> int:
-        return max(1, -(-len(self.due) // PAGE_SIZE))
+        return max(1, -(-len(self._shown()) // PAGE_SIZE))
 
     def _rows(self) -> list[dict]:
-        return self.due[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
+        return self._shown()[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
 
     def _build(self) -> None:
         self.clear_items()
         self.selected &= {d["member"].id for d in self.due}
         self.page = min(self.page, self._pages - 1)
         rows = self._rows()
-        if not rows:
-            return
-        sel = discord.ui.Select(
-            placeholder="Select members to promote…",
-            min_values=0,
-            max_values=len(rows),
-            options=[
-                discord.SelectOption(
-                    label=d["rsn"],
-                    value=str(d["member"].id),
-                    description=f"{d['current']} → {d['next']}",
-                    default=d["member"].id in self.selected,
-                )
-                for d in rows
-            ],
-        )
-        sel.callback = self._on_select
-        self.add_item(sel)
+        if rows:
+            sel = discord.ui.Select(
+                placeholder="Select members to promote…",
+                min_values=0,
+                max_values=len(rows),
+                options=[
+                    discord.SelectOption(
+                        label=d["rsn"],
+                        value=str(d["member"].id),
+                        description=f"{d['current']} → {d['next']}",
+                        default=d["member"].id in self.selected,
+                    )
+                    for d in rows
+                ],
+            )
+            sel.callback = self._on_select
+            self.add_item(sel)
         page_ids = {d["member"].id for d in rows}
-        whole_page = page_ids <= self.selected
+        whole_page = bool(page_ids) and page_ids <= self.selected
+        search = f"“{self.query[:20]}”" if self.query else "Search"
         for label, emoji, style, cb, off in [
+            (f"Promote ({len(self.selected)})", "⬆️", discord.ButtonStyle.success, self._on_promote, not self.selected),
             (
-                f"Promote Selected ({len(self.selected)})",
-                "⬆️",
-                discord.ButtonStyle.success,
-                self._on_promote,
-                not self.selected,
+                "Clear Page" if whole_page else "Select Page",
+                "☑️",
+                discord.ButtonStyle.secondary,
+                self._on_page,
+                not rows,
             ),
-            ("Clear Page" if whole_page else "Select Page", "☑️", discord.ButtonStyle.secondary, self._on_page, False),
             ("Previous", "◀️", discord.ButtonStyle.secondary, self._on_prev, self.page == 0),
             ("Next", "▶️", discord.ButtonStyle.secondary, self._on_next, self.page >= self._pages - 1),
+            (search, "🔍", discord.ButtonStyle.primary, self._on_search, False),
         ]:
             btn = discord.ui.Button(label=label, emoji=emoji, style=style, disabled=off, row=1)
             btn.callback = cb
@@ -233,8 +256,13 @@ class RanksDueView(discord.ui.View):
                 line += f"\n-# Discord name: {discord.utils.escape_markdown(d['member'].display_name)}"
             lines.append(line)
         embed = discord.Embed(
-            title=f"⬆️ Ranks Due ({len(self.due)})",
-            description="\n".join(lines) or "Nobody is due a rank right now.",
+            title=f"⬆️ Ranks Due ({len(self.due)})" + (f" · {len(self._shown())} matching" if self.query else ""),
+            description="\n".join(lines)
+            or (
+                f"Nobody due matches **{discord.utils.escape_markdown(self.query)}**."
+                if self.query
+                else "Nobody is due a rank right now."
+            ),
             colour=GOLD,
         )
         embed.set_footer(
@@ -250,6 +278,9 @@ class RanksDueView(discord.ui.View):
         self.selected = (self.selected - page_ids) | {int(v) for v in interaction.data["values"]}
         self._build()
         await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def _on_search(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(_RankSearchModal(self))
 
     async def _on_page(self, interaction: discord.Interaction):
         page_ids = {d["member"].id for d in self._rows()}
